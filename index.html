@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Physics Simulation Builder</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">Local browser demo</div>
+        <h1>AI Physics Simulation Builder</h1>
+        <p>Upload a physics diagram, extract a small JSON config, then run a predefined p5.js simulation.</p>
+      </div>
+      <div class="status-card">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Ready</span>
+      </div>
+    </header>
+
+    <section class="workspace">
+      <aside class="panel input-panel">
+        <div class="panel-header">
+          <h2>1. Image and extraction</h2>
+          <span class="hint">LLM returns JSON only</span>
+        </div>
+
+        <label class="file-drop" for="imageInput">
+          <input type="file" id="imageInput" accept="image/*" />
+          <span class="file-drop-title">Upload diagram</span>
+          <span class="file-drop-subtitle">PNG, JPG, or screenshot</span>
+        </label>
+
+        <div class="preview-wrap">
+          <img id="previewImage" alt="Uploaded physics diagram preview" />
+          <div id="previewEmpty" class="preview-empty">No image uploaded</div>
+        </div>
+
+        <div class="api-grid">
+          <label>
+            <span>API key</span>
+            <input id="apiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
+          </label>
+          <label>
+            <span>Model</span>
+            <input id="modelInput" type="text" value="gpt-5.4-mini" />
+          </label>
+        </div>
+
+        <div class="button-grid">
+          <button id="extractJsonBtn" class="primary">Classify + Extract JSON</button>
+          <button id="classifyOnlyBtn">Classify only</button>
+          <button id="runSimulationBtn" class="primary secondary-primary">Run Simulation</button>
+          <button id="resetBtn">Reset</button>
+        </div>
+
+        <div class="button-grid three">
+          <button id="loadInclineBtn">Test incline</button>
+          <button id="loadProjectileBtn">Test projectile</button>
+          <button id="loadSpringBtn">Test spring</button>
+        </div>
+
+        <div id="messageBox" class="message-box" aria-live="polite"></div>
+      </aside>
+
+      <section class="panel json-panel">
+        <div class="panel-header">
+          <h2>2. JSON contract</h2>
+          <span class="hint">Editable before running</span>
+        </div>
+        <textarea id="jsonTextarea" spellcheck="false"></textarea>
+      </section>
+
+      <section class="panel simulation-panel">
+        <div class="panel-header">
+          <h2>3. Simulation</h2>
+          <span id="activeSimulationLabel" class="hint">No simulation loaded</span>
+        </div>
+
+        <div class="sim-toolbar">
+          <button id="playPauseBtn">Pause</button>
+          <label class="check-row">
+            <input type="checkbox" id="showOverlayCheckbox" />
+            <span>Image overlay</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="showVectorsCheckbox" checked />
+            <span>Vectors / forces</span>
+          </label>
+        </div>
+
+        <div id="controlsContainer" class="controls"></div>
+        <div id="simulationContainer" class="simulation-container"></div>
+      </section>
+    </section>
+  </main>
+
+  <script src="prompts/prompts.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/testConfigs.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/schemas.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/normalizers.js"></script>
+  <script src="js/api.js"></script>
+  <script src="simulations/incline.js"></script>
+  <script src="simulations/projectile.js"></script>
+  <script src="simulations/spring.js"></script>
+  <script src="js/dispatcher.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
