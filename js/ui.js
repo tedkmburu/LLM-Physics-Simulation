@@ -16,6 +16,7 @@ window.PhysicsApp.ui = {
       resetBtn: document.getElementById("resetBtn"),
       loadInclineBtn: document.getElementById("loadInclineBtn"),
       loadProjectileBtn: document.getElementById("loadProjectileBtn"),
+      loadCircuitBtn: document.getElementById("loadCircuitBtn"),
       loadSpringBtn: document.getElementById("loadSpringBtn"),
       playPauseBtn: document.getElementById("playPauseBtn"),
       showOverlayCheckbox: document.getElementById("showOverlayCheckbox"),

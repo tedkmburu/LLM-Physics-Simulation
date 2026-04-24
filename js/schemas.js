@@ -18,7 +18,7 @@ window.PhysicsApp.schemas = {
     properties: {
       diagram_type: {
         type: "string",
-        enum: ["incline_plane", "projectile_motion", "spring_mass", "unsupported"]
+        enum: ["incline_plane", "projectile_motion", "spring_mass", "circuit", "unsupported"]
       },
       reason: { type: "string" },
       confidence: { type: "number" }

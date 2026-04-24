@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,6 +8,7 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
 </head>
+
 <body>
   <main class="app-shell">
     <header class="topbar">
@@ -61,6 +63,7 @@
           <button id="loadInclineBtn">Test incline</button>
           <button id="loadProjectileBtn">Test projectile</button>
           <button id="loadSpringBtn">Test spring</button>
+          <button id="loadCircuitBtn">Test circuit</button>
         </div>
 
         <div id="messageBox" class="message-box" aria-live="polite"></div>
@@ -99,6 +102,8 @@
   </main>
 
   <script src="prompts/prompts.js"></script>
+  <script src="prompts/circuitPrompts.js"></script>
+
   <script src="js/state.js"></script>
   <script src="js/testConfigs.js"></script>
   <script src="js/utils.js"></script>
@@ -108,8 +113,16 @@
   <script src="js/api.js"></script>
   <script src="simulations/incline.js"></script>
   <script src="simulations/projectile.js"></script>
-  <script src="simulations/spring.js"></script>
+  <script src="simulations/spring.js"></script>  
+
+  <script src="js/circuitDefaults.js"></script>
+  <script src="js/circuitValidator.js"></script>
+  <script src="js/circuitSolver.js"></script>
+
+  <script src="simulations/circuit.js"></script>
+
   <script src="js/dispatcher.js"></script>
   <script src="app.js"></script>
 </body>
+
 </html>

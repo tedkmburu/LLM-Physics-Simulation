@@ -8,12 +8,14 @@ Classify the uploaded image as exactly one of these simulation types:
 - incline_plane
 - projectile_motion
 - spring_mass
+- circuit
 - unsupported
 
 Definitions:
 - incline_plane: a block, object, cart, or mass on a sloped ramp or inclined surface.
 - projectile_motion: an object launched, thrown, fired, or moving through the air under gravity, often with a curved path or launch angle.
 - spring_mass: a mass attached to a spring, either horizontally or vertically.
+- circuit: an electrical circuit diagram containing wires and electrical components such as resistors, batteries, bulbs, switches, meters, voltage sources, or current sources.
 - unsupported: anything else.
 
 Return only valid JSON. Do not include markdown.

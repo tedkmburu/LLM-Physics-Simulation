@@ -97,6 +97,11 @@
       ui.setJSON(testConfigs.spring);
       ui.setMessage("Loaded spring-mass test JSON.");
     });
+
+    ui.els.loadCircuitBtn.addEventListener("click", () => {
+      ui.setJSON(testConfigs.circuit);
+      ui.setMessage("Loaded circuit test JSON.");
+    });
   }
 
   async function handleImageUpload(event) {

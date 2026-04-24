@@ -9,6 +9,7 @@ window.PhysicsApp.normalizers = {
     if (config.diagram_type === "incline_plane") return this.normalizeIncline(config);
     if (config.diagram_type === "projectile_motion") return this.normalizeProjectile(config);
     if (config.diagram_type === "spring_mass") return this.normalizeSpring(config);
+    if (config.diagram_type === "circuit") return this.normalizeCircuit(config);
 
     return {
       diagram_type: config.diagram_type || "unsupported",
@@ -143,6 +144,10 @@ window.PhysicsApp.normalizers = {
     };
   },
 
+  normalizeCircuit(config) {
+    return window.PhysicsApp.circuitDefaults.applyCircuitDefaults(config);
+  },
+
   validateConfig(config) {
     const errors = [];
     const warnings = [];
@@ -151,7 +156,7 @@ window.PhysicsApp.normalizers = {
       errors.push("Missing diagram_type.");
     }
 
-    if (!["incline_plane", "projectile_motion", "spring_mass", "unsupported"].includes(config.diagram_type)) {
+    if (!["incline_plane", "projectile_motion", "spring_mass", "circuit", "unsupported"].includes(config.diagram_type)) {
       errors.push(`Unknown diagram_type: ${config.diagram_type}`);
     }
 
