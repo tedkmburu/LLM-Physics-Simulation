@@ -8,7 +8,9 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     const defaults = window.PhysicsApp.circuitDefaults;
     const solver = window.PhysicsApp.circuitSolver;
 
-    let circuit = defaults.applyCircuitDefaults(config);
+    let circuit = defaults.applyCircuitDefaults(config, {
+        repairGraph: config.schema_version !== "circuit_v1"
+    });
     let solution = solver.solve(circuit);
     let selectedComponentId = null;
 
@@ -46,7 +48,7 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
         };
 
         p.setup = () => {
-            const canvas = p.createCanvas(ui.els.simulationContainer.clientWidth, 520);
+            const canvas = p.createCanvas(ui.els.simulationContainer.clientWidth, 640);
             canvas.parent(ui.els.simulationContainer);
 
             canvas.mousePressed(() => {
@@ -67,7 +69,12 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     });
 
     function recompute() {
-        circuit = defaults.applyCircuitDefaults(circuit);
+        circuit = normalizeCircuitVisuals(
+            defaults.applyCircuitDefaults(circuit, {
+                repairGraph: circuit.schema_version !== "circuit_v1"
+            })
+        );
+
         solution = solver.solve(circuit);
 
         // Keep the JSON textarea synchronized with slider/toggle edits.
@@ -230,6 +237,7 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
 
         drawCurrentDotsOnComponents(p);
         drawCurrentArrows(p);
+        drawDebugOverlay(p);
     }
 
     function drawWires(p) {
@@ -283,7 +291,7 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     }
 
     function drawSelectionBox(p, component) {
-        const [x, y, w, h] = scaleBbox(p, component.bbox_px);
+        const [x, y, w, h] = scaleBbox(p, getComponentBbox(component));
 
         p.push();
         p.noFill();
@@ -553,16 +561,21 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     }
 
     function drawMeter(p, component, terminals, label) {
-        const a = terminals[0];
-        const b = terminals[1];
-        const center = p5.Vector.lerp(a, b, 0.5);
+        const geometry = getComponentGeometry(p, component);
+        if (!geometry) return;
+
+        const { a, b, center, unit } = geometry;
+        const radius = 23;
+
+        const leadAEnd = p5.Vector.sub(center, unit.copy().mult(radius));
+        const leadBEnd = p5.Vector.add(center, unit.copy().mult(radius));
 
         p.push();
 
         p.stroke(...colors.wire);
         p.strokeWeight(2.5);
-        p.line(a.x, a.y, center.x - 24, center.y);
-        p.line(center.x + 24, center.y, b.x, b.y);
+        p.line(a.x, a.y, leadAEnd.x, leadAEnd.y);
+        p.line(leadBEnd.x, leadBEnd.y, b.x, b.y);
 
         p.stroke(...colors.meter);
         p.strokeWeight(2.5);
@@ -579,23 +592,31 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     }
 
     function drawCurrentSource(p, component, terminals) {
-        const a = terminals[0];
-        const b = terminals[1];
-        const center = p5.Vector.lerp(a, b, 0.5);
+        const geometry = getComponentGeometry(p, component);
+        if (!geometry) return;
+
+        const { a, b, center, unit } = geometry;
+        const radius = 22;
+
+        const leadAEnd = p5.Vector.sub(center, unit.copy().mult(radius));
+        const leadBEnd = p5.Vector.add(center, unit.copy().mult(radius));
+
+        const arrowStart = p5.Vector.sub(center, unit.copy().mult(13));
+        const arrowEnd = p5.Vector.add(center, unit.copy().mult(13));
 
         p.push();
 
         p.stroke(...colors.wire);
         p.strokeWeight(2.5);
-        p.line(a.x, a.y, center.x - 22, center.y);
-        p.line(center.x + 22, center.y, b.x, b.y);
+        p.line(a.x, a.y, leadAEnd.x, leadAEnd.y);
+        p.line(leadBEnd.x, leadBEnd.y, b.x, b.y);
 
         p.stroke(...colors.source);
         p.strokeWeight(2.5);
         p.fill(255);
         p.circle(center.x, center.y, 44);
 
-        drawArrow(p, p.createVector(center.x - 13, center.y), p.createVector(center.x + 13, center.y), "", colors.source);
+        drawArrow(p, arrowStart, arrowEnd, "", colors.source);
 
         p.pop();
     }
@@ -625,8 +646,14 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     }
 
     function drawComponentLabel(p, component) {
-        const [x, y, w, h] = scaleBbox(p, component.bbox_px);
+        const geometry = getComponentGeometry(p, component);
         const result = solution.branch_results[component.id];
+
+        if (!geometry) return;
+
+        const { center, normal } = geometry;
+        const labelPoint = p5.Vector.add(center, normal.copy().mult(-34));
+        const resultPoint = p5.Vector.add(center, normal.copy().mult(42));
 
         p.push();
 
@@ -634,12 +661,13 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
         p.fill(...colors.ink);
         p.textSize(12);
         p.textAlign(p.CENTER, p.BOTTOM);
+
         const displayLabel =
             component.type === "bulb"
                 ? `${component.label || component.id} bulb`
                 : component.label || component.id;
 
-        p.text(displayLabel, x + w / 2, y - 6);
+        p.text(displayLabel, labelPoint.x, labelPoint.y);
 
         if (result) {
             p.fill(...colors.muted);
@@ -650,9 +678,9 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
             const line2 = `V=${formatNumber(result.voltage_V)} V`;
             const line3 = `P=${formatNumber(result.power_W)} W`;
 
-            p.text(line1, x + w / 2, y + h + 6);
-            p.text(line2, x + w / 2, y + h + 20);
-            p.text(line3, x + w / 2, y + h + 34);
+            p.text(line1, resultPoint.x, resultPoint.y);
+            p.text(line2, resultPoint.x, resultPoint.y + 14);
+            p.text(line3, resultPoint.x, resultPoint.y + 28);
         }
 
         p.pop();
@@ -829,8 +857,8 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
 
         const x = 18;
         const y = 18;
-        const w = 280;
-        const h = 128;
+        const w = 300;
+        const h = 132;
 
         p.noStroke();
         p.fill(...colors.panel, 240);
@@ -861,7 +889,7 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
                 validation.status === "invalid" ? colors.error[2] : colors.warning[2]);
             p.textAlign(p.RIGHT, p.TOP);
             p.textSize(11);
-            p.text(message.slice(0, 32), x + w - 14, y + 38);
+            p.text(message.slice(0, 28), x + w - 14, y + 38);
         }
 
         p.pop();
@@ -920,7 +948,7 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     function findClickedComponent(mouseX, mouseY) {
         for (let i = circuit.components.length - 1; i >= 0; i--) {
             const component = circuit.components[i];
-            const [x, y, w, h] = scaleBboxFromNumbers(component.bbox_px);
+            const [x, y, w, h] = scaleBboxFromNumbers(getComponentBbox(component));
 
             if (
                 mouseX >= x - 12 &&
@@ -952,44 +980,486 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
     }
 
     function getScaledTerminals(p, component) {
-        return component.terminals.map((terminal) => {
+        const terminals = Array.isArray(component.terminals)
+            ? component.terminals
+            : [];
+
+        return terminals.map((terminal) => {
             return scalePoint(p, terminal.point_px);
         });
     }
 
     function scalePoint(p, point) {
-        const sourceWidth = circuit.image?.width_px || 800;
-        const sourceHeight = circuit.image?.height_px || 500;
+        const t = getCircuitTransform(p);
 
         return p.createVector(
-            Number(point[0]) * (p.width / sourceWidth),
-            Number(point[1]) * (p.height / sourceHeight)
+            t.offsetX + Number(point[0]) * t.scale,
+            t.offsetY + Number(point[1]) * t.scale
         );
     }
 
     function scaleBbox(p, bbox) {
-        const sourceWidth = circuit.image?.width_px || 800;
-        const sourceHeight = circuit.image?.height_px || 500;
+        const t = getCircuitTransform(p);
 
         return [
-            Number(bbox[0]) * (p.width / sourceWidth),
-            Number(bbox[1]) * (p.height / sourceHeight),
-            Number(bbox[2]) * (p.width / sourceWidth),
-            Number(bbox[3]) * (p.height / sourceHeight)
+            t.offsetX + Number(bbox[0]) * t.scale,
+            t.offsetY + Number(bbox[1]) * t.scale,
+            Number(bbox[2]) * t.scale,
+            Number(bbox[3]) * t.scale
         ];
     }
 
     function scaleBboxFromNumbers(bbox) {
         const p = state.currentP5;
-        const sourceWidth = circuit.image?.width_px || 800;
-        const sourceHeight = circuit.image?.height_px || 500;
+        const t = getCircuitTransform(p);
 
         return [
-            Number(bbox[0]) * (p.width / sourceWidth),
-            Number(bbox[1]) * (p.height / sourceHeight),
-            Number(bbox[2]) * (p.width / sourceWidth),
-            Number(bbox[3]) * (p.height / sourceHeight)
+            t.offsetX + Number(bbox[0]) * t.scale,
+            t.offsetY + Number(bbox[1]) * t.scale,
+            Number(bbox[2]) * t.scale,
+            Number(bbox[3]) * t.scale
         ];
+    }
+
+    function getCircuitTransform(p) {
+        const bounds = getCircuitDrawingBounds();
+
+        const topReserved = 170;
+        const marginX = 42;
+        const marginBottom = 42;
+
+        const availableWidth = Math.max(200, p.width - marginX * 2);
+        const availableHeight = Math.max(200, p.height - topReserved - marginBottom);
+
+        const rawWidth = Math.max(1, bounds.maxX - bounds.minX);
+        const rawHeight = Math.max(1, bounds.maxY - bounds.minY);
+
+        let scale = Math.min(
+            availableWidth / rawWidth,
+            availableHeight / rawHeight
+        );
+
+        scale = Math.max(0.6, Math.min(scale, 2.25));
+
+        const drawnWidth = rawWidth * scale;
+        const drawnHeight = rawHeight * scale;
+
+        const offsetX =
+            marginX +
+            (availableWidth - drawnWidth) / 2 -
+            bounds.minX * scale;
+
+        const offsetY =
+            topReserved +
+            (availableHeight - drawnHeight) / 2 -
+            bounds.minY * scale;
+
+        return {
+            scale,
+            offsetX,
+            offsetY
+        };
+    }
+
+    function getCircuitDrawingBounds() {
+        const xs = [];
+        const ys = [];
+
+        function addPoint(point) {
+            if (!Array.isArray(point) || point.length < 2) return;
+
+            const x = Number(point[0]);
+            const y = Number(point[1]);
+
+            if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+            xs.push(x);
+            ys.push(y);
+        }
+
+        function addBbox(bbox) {
+            if (!Array.isArray(bbox) || bbox.length < 4) return;
+
+            const x = Number(bbox[0]);
+            const y = Number(bbox[1]);
+            const w = Number(bbox[2]);
+            const h = Number(bbox[3]);
+
+            if (
+                !Number.isFinite(x) ||
+                !Number.isFinite(y) ||
+                !Number.isFinite(w) ||
+                !Number.isFinite(h)
+            ) {
+                return;
+            }
+
+            xs.push(x, x + w);
+            ys.push(y, y + h);
+        }
+
+        for (const component of circuit.components || []) {
+            addBbox(component.bbox_px);
+
+            for (const terminal of component.terminals || []) {
+                addPoint(terminal.point_px);
+            }
+        }
+
+        for (const wire of circuit.wires || []) {
+            for (const point of wire.path_px || []) {
+                addPoint(point);
+            }
+        }
+
+        for (const node of circuit.nodes || []) {
+            addPoint(node.position_px);
+        }
+
+        if (xs.length === 0 || ys.length === 0) {
+            return {
+                minX: 0,
+                minY: 0,
+                maxX: 800,
+                maxY: 500
+            };
+        }
+
+        const padding = 28;
+
+        return {
+            minX: Math.min(...xs) - padding,
+            minY: Math.min(...ys) - padding,
+            maxX: Math.max(...xs) + padding,
+            maxY: Math.max(...ys) + padding
+        };
+    }
+
+    function normalizeCircuitVisuals(circuitConfig) {
+        if (!circuitConfig || !Array.isArray(circuitConfig.components)) {
+            return circuitConfig;
+        }
+
+        for (const component of circuitConfig.components) {
+            component.bbox_px = normalizeComponentBbox(component);
+        }
+
+        return circuitConfig;
+    }
+
+    function normalizeComponentBbox(component) {
+        const bbox = Array.isArray(component.bbox_px)
+            ? component.bbox_px.map(Number)
+            : [100, 100, 80, 40];
+
+        const terminals = Array.isArray(component.terminals) ? component.terminals : [];
+
+        if (terminals.length < 2) {
+            return bbox;
+        }
+
+        const p0 = terminals[0].point_px;
+        const p1 = terminals[1].point_px;
+
+        if (!isPointUsable(p0) || !isPointUsable(p1)) {
+            return bbox;
+        }
+
+        const x0 = Number(p0[0]);
+        const y0 = Number(p0[1]);
+        const x1 = Number(p1[0]);
+        const y1 = Number(p1[1]);
+
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const terminalDistance = Math.sqrt(dx * dx + dy * dy);
+
+        if (!Number.isFinite(terminalDistance) || terminalDistance < 8) {
+            return bbox;
+        }
+
+        const centerX = (x0 + x1) / 2;
+        const centerY = (y0 + y1) / 2;
+
+        let [x, y, w, h] = bbox;
+
+        const horizontal = Math.abs(dx) >= Math.abs(dy);
+
+        if (horizontal) {
+            if (w > terminalDistance * 1.8) {
+                w = Math.max(44, terminalDistance * 1.25);
+            }
+
+            if (h > 90) {
+                h = 70;
+            }
+
+            w = Math.max(w, 44);
+            h = Math.max(h, 36);
+        } else {
+            if (h > terminalDistance * 1.8) {
+                h = Math.max(44, terminalDistance * 1.25);
+            }
+
+            if (w > 90) {
+                w = 70;
+            }
+
+            w = Math.max(w, 36);
+            h = Math.max(h, 44);
+        }
+
+        x = centerX - w / 2;
+        y = centerY - h / 2;
+
+        return [
+            Math.round(x),
+            Math.round(y),
+            Math.round(w),
+            Math.round(h)
+        ];
+    }
+
+    function getComponentBbox(component) {
+        return Array.isArray(component.bbox_px)
+            ? component.bbox_px
+            : [100, 100, 80, 40];
+    }
+
+    function getComponentGeometry(p, component) {
+        const terminals = getScaledTerminals(p, component);
+
+        if (terminals.length >= 2) {
+            const a = terminals[0];
+            const b = terminals[1];
+            const axis = p5.Vector.sub(b, a);
+            const length = axis.mag();
+
+            if (length >= 8) {
+                const unit = axis.copy().normalize();
+                const normal = p.createVector(-unit.y, unit.x);
+                const center = p5.Vector.lerp(a, b, 0.5);
+
+                return {
+                    a,
+                    b,
+                    center,
+                    axis,
+                    unit,
+                    normal,
+                    length,
+                    angle: Math.atan2(axis.y, axis.x)
+                };
+            }
+        }
+
+        const [x, y, w, h] = scaleBbox(p, getComponentBbox(component));
+        const center = p.createVector(x + w / 2, y + h / 2);
+        const a = p.createVector(x, y + h / 2);
+        const b = p.createVector(x + w, y + h / 2);
+        const axis = p5.Vector.sub(b, a);
+        const unit = axis.copy().normalize();
+        const normal = p.createVector(-unit.y, unit.x);
+
+        return {
+            a,
+            b,
+            center,
+            axis,
+            unit,
+            normal,
+            length: axis.mag(),
+            angle: 0
+        };
+    }
+
+    function drawDebugOverlay(p) {
+        if (isDebugChecked("debugWirePathsCheckbox")) {
+            drawDebugWirePaths(p);
+        }
+
+        if (isDebugChecked("debugComponentBoxesCheckbox")) {
+            drawDebugComponentBoxes(p);
+        }
+
+        if (isDebugChecked("debugTerminalsCheckbox")) {
+            drawDebugTerminals(p);
+        }
+
+        if (isDebugChecked("debugNodesCheckbox")) {
+            drawDebugNodes(p);
+        }
+
+        if (isDebugChecked("debugBranchesCheckbox")) {
+            drawDebugBranches(p);
+        }
+    }
+
+    function drawDebugComponentBoxes(p) {
+        p.push();
+        p.noFill();
+        p.stroke(...colors.selected);
+        p.strokeWeight(1.5);
+
+        for (const component of circuit.components) {
+            const [x, y, w, h] = scaleBbox(p, getComponentBbox(component));
+            p.rect(x, y, w, h, 6);
+
+            p.noStroke();
+            p.fill(...colors.selected);
+            p.textSize(10);
+            p.textAlign(p.LEFT, p.BOTTOM);
+            p.text(component.id, x, y - 3);
+
+            p.noFill();
+            p.stroke(...colors.selected);
+        }
+
+        p.pop();
+    }
+
+    function drawDebugTerminals(p) {
+        p.push();
+
+        for (const component of circuit.components) {
+            const terminals = Array.isArray(component.terminals) ? component.terminals : [];
+
+            for (const terminal of terminals) {
+                if (!isPointUsable(terminal.point_px)) continue;
+
+                const point = scalePoint(p, terminal.point_px);
+
+                p.noStroke();
+                p.fill(...colors.currentDot);
+                p.circle(point.x, point.y, 8);
+
+                p.fill(...colors.ink);
+                p.textSize(10);
+                p.textAlign(p.LEFT, p.CENTER);
+                p.text(terminal.id, point.x + 7, point.y);
+            }
+        }
+
+        p.pop();
+    }
+
+    function drawDebugNodes(p) {
+        p.push();
+
+        for (const node of circuit.nodes) {
+            if (!isPointUsable(node.position_px)) continue;
+
+            const point = scalePoint(p, node.position_px);
+
+            p.noStroke();
+            p.fill(node.is_ground ? colors.source[0] : colors.meter[0],
+                node.is_ground ? colors.source[1] : colors.meter[1],
+                node.is_ground ? colors.source[2] : colors.meter[2]);
+
+            p.circle(point.x, point.y, 12);
+
+            p.fill(...colors.ink);
+            p.textSize(11);
+            p.textAlign(p.LEFT, p.CENTER);
+            p.text(node.is_ground ? `${node.id} GND` : node.id, point.x + 9, point.y);
+        }
+
+        p.pop();
+    }
+
+    function drawDebugBranches(p) {
+        p.push();
+
+        p.stroke(...colors.warning);
+        p.strokeWeight(1.5);
+        p.drawingContext.setLineDash([6, 5]);
+        p.noFill();
+
+        for (const branch of circuit.branches) {
+            const fromNode = getNode(branch.from_node);
+            const toNode = getNode(branch.to_node);
+
+            if (!fromNode || !toNode) continue;
+            if (!isPointUsable(fromNode.position_px) || !isPointUsable(toNode.position_px)) continue;
+
+            const a = scalePoint(p, fromNode.position_px);
+            const b = scalePoint(p, toNode.position_px);
+            const mid = p5.Vector.lerp(a, b, 0.5);
+
+            p.line(a.x, a.y, b.x, b.y);
+
+            p.drawingContext.setLineDash([]);
+
+            p.noStroke();
+            p.fill(...colors.warning);
+            p.textSize(10);
+            p.textAlign(p.CENTER, p.CENTER);
+            p.text(branch.id || branch.component_id, mid.x, mid.y - 10);
+
+            p.stroke(...colors.warning);
+            p.drawingContext.setLineDash([6, 5]);
+        }
+
+        p.drawingContext.setLineDash([]);
+        p.pop();
+    }
+
+    function drawDebugWirePaths(p) {
+        p.push();
+
+        p.stroke(...colors.selected);
+        p.strokeWeight(1.5);
+        p.drawingContext.setLineDash([4, 5]);
+        p.noFill();
+
+        for (const wire of circuit.wires) {
+            if (!Array.isArray(wire.path_px) || wire.path_px.length < 2) continue;
+
+            const scaledPath = wire.path_px
+                .filter((point) => isPointUsable(point))
+                .map((point) => scalePoint(p, point));
+
+            if (scaledPath.length < 2) continue;
+
+            p.beginShape();
+            for (const point of scaledPath) {
+                p.vertex(point.x, point.y);
+            }
+            p.endShape();
+
+            const labelPoint = scaledPath[Math.floor(scaledPath.length / 2)];
+
+            p.drawingContext.setLineDash([]);
+            p.noStroke();
+            p.fill(...colors.selected);
+            p.textSize(10);
+            p.textAlign(p.CENTER, p.BOTTOM);
+            p.text(wire.id || "wire", labelPoint.x, labelPoint.y - 4);
+
+            p.stroke(...colors.selected);
+            p.drawingContext.setLineDash([4, 5]);
+        }
+
+        p.drawingContext.setLineDash([]);
+        p.pop();
+    }
+
+    function isDebugChecked(id) {
+        const el = document.getElementById(id);
+        return Boolean(el && el.checked);
+    }
+
+    function getNode(nodeId) {
+        return circuit.nodes.find((node) => node.id === nodeId);
+    }
+
+    function isPointUsable(point) {
+        return (
+            Array.isArray(point) &&
+            point.length >= 2 &&
+            Number.isFinite(Number(point[0])) &&
+            Number.isFinite(Number(point[1]))
+        );
     }
 
     function formatNumber(value) {

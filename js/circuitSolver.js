@@ -2,7 +2,9 @@ window.PhysicsApp = window.PhysicsApp || {};
 
 window.PhysicsApp.circuitSolver = {
   solve(config) {
-    const validation = window.PhysicsApp.circuitValidator.validate(config);
+    const graphValidation = this.runGraphValidation(config);
+    const solverValidation = this.validateSolveReadiness(config, graphValidation);
+    const validation = this.combineValidation(graphValidation, solverValidation);
 
     const result = {
       ok: validation.can_simulate,
@@ -17,7 +19,6 @@ window.PhysicsApp.circuitSolver = {
     }
 
     const activeBranches = this.getActiveBranches(config);
-
     const groundNode = this.getGroundNode(config);
     const nonGroundNodes = config.nodes.filter((node) => node.id !== groundNode.id);
 
@@ -37,7 +38,10 @@ window.PhysicsApp.circuitSolver = {
 
     if (size === 0) {
       result.ok = false;
-      result.messages.push("No unknown node voltages to solve.");
+      result.validation.status = "invalid";
+      result.validation.can_simulate = false;
+      result.validation.errors.push("No unknown node voltages to solve.");
+      result.messages = [...result.validation.errors, ...result.validation.warnings];
       return result;
     }
 
@@ -48,7 +52,12 @@ window.PhysicsApp.circuitSolver = {
       const component = this.getComponent(config, branch.component_id);
       if (!component) continue;
 
-      if (component.type === "resistor" || component.type === "bulb" || component.type === "switch" || component.type === "ammeter") {
+      if (
+        component.type === "resistor" ||
+        component.type === "bulb" ||
+        component.type === "switch" ||
+        component.type === "ammeter"
+      ) {
         const resistance = this.getBranchResistance(component);
         this.stampResistor(A, nodeIndex, branch.from_node, branch.to_node, resistance);
       }
@@ -75,7 +84,8 @@ window.PhysicsApp.circuitSolver = {
       );
     });
 
-    // Tiny conductance to ground for numerical stability with floating nodes.
+    // Tiny conductance to ground for numerical stability.
+    // This is still an approximation. Preflight checks catch most real graph problems.
     for (let i = 0; i < n; i++) {
       A[i][i] += 1e-9;
     }
@@ -85,8 +95,15 @@ window.PhysicsApp.circuitSolver = {
     try {
       solution = this.solveLinearSystem(A, z);
     } catch (err) {
+      const hints = this.getSingularMatrixHints(config, activeBranches, voltageBranches);
+
       result.ok = false;
-      result.messages.push(`Circuit solve failed: ${err.message}`);
+      result.validation.status = "invalid";
+      result.validation.can_simulate = false;
+      result.validation.errors.push(`Circuit solve failed: ${err.message}`);
+      result.validation.errors.push(...hints);
+      result.messages = [...result.validation.errors, ...result.validation.warnings];
+
       return result;
     }
 
@@ -118,45 +135,366 @@ window.PhysicsApp.circuitSolver = {
     return result;
   },
 
+  runGraphValidation(config) {
+    const validator = window.PhysicsApp.circuitValidator;
+
+    if (!validator) {
+      return {
+        layer: "graph",
+        status: "invalid",
+        can_simulate: false,
+        errors: ["Circuit validator is not loaded."],
+        warnings: [],
+        details: {}
+      };
+    }
+
+    if (typeof validator.validateGraph === "function") {
+      return validator.validateGraph(config);
+    }
+
+    return validator.validate(config);
+  },
+
+  validateSolveReadiness(config, graphValidation) {
+    const errors = [];
+    const warnings = [];
+
+    if (graphValidation.errors.length > 0) {
+      errors.push("Graph validation failed. Solver validation was not attempted.");
+      return this.makeSolverValidation(errors, warnings, {
+        active_branch_count: 0,
+        active_source_count: 0,
+        passive_branch_count: 0,
+        connected_subgraph_count: 0
+      });
+    }
+
+    const nodes = Array.isArray(config.nodes) ? config.nodes : [];
+    const branches = Array.isArray(config.branches) ? config.branches : [];
+    const activeBranches = this.getActiveBranches(config);
+
+    const activeComponents = activeBranches
+      .map((branch) => this.getComponent(config, branch.component_id))
+      .filter(Boolean);
+
+    const activeSources = activeComponents.filter((component) => {
+      return (
+        component.enabled !== false &&
+        (component.type === "voltage_source" || component.type === "current_source")
+      );
+    });
+
+    const passiveBranches = activeBranches.filter((branch) => {
+      const component = this.getComponent(config, branch.component_id);
+      return (
+        component?.type === "resistor" ||
+        component?.type === "bulb" ||
+        component?.type === "switch" ||
+        component?.type === "ammeter"
+      );
+    });
+
+    const groundNodes = nodes.filter((node) => node.is_ground);
+
+    if (branches.length === 0) {
+      errors.push("No branches exist. The circuit can be displayed but cannot be solved.");
+    }
+
+    if (activeBranches.length === 0) {
+      errors.push("No active branches exist. Open switches, disabled sources, or unsupported components may be disconnecting the circuit.");
+    }
+
+    if (activeSources.length === 0) {
+      errors.push("No active voltage or current source found.");
+    }
+
+    if (passiveBranches.length === 0) {
+      warnings.push("No active passive branch found. A source with no load may produce limited or unhelpful results.");
+    }
+
+    if (groundNodes.length === 0) {
+      errors.push("No ground/reference node is marked. Mark exactly one node with is_ground: true.");
+    }
+
+    if (groundNodes.length > 1) {
+      errors.push(`Multiple ground/reference nodes are marked: ${groundNodes.map((node) => node.id).join(", ")}.`);
+    }
+
+    if (nodes.length < 2) {
+      errors.push("At least two nodes are required for a meaningful circuit solve.");
+    }
+
+    for (const branch of activeBranches) {
+      const component = this.getComponent(config, branch.component_id);
+      if (!component) continue;
+
+      if (component.type === "unknown") {
+        errors.push(`${component.id} is unknown and connected to the active solve graph.`);
+      }
+
+      if (component.type === "voltage_source" && branch.from_node === branch.to_node) {
+        errors.push(`${component.id} is a voltage source connected across the same node.`);
+      }
+    }
+
+    const graph = this.analyzeActiveGraph(config, activeBranches);
+
+    if (graph.subgraphs.length > 1) {
+      warnings.push(`Active circuit has ${graph.subgraphs.length} disconnected subgraphs. This may indicate a floating or partially disconnected circuit.`);
+    }
+
+    const sourceSubgraphs = graph.subgraphs.filter((subgraph) => {
+      return subgraph.some((nodeId) => graph.sourceNodeIds.has(nodeId));
+    });
+
+    if (graph.subgraphs.length > 0 && sourceSubgraphs.length === 0) {
+      errors.push("No active source is connected to the active node graph.");
+    }
+
+    for (const warning of this.getVoltageSourcePathWarnings(config, activeBranches)) {
+      warnings.push(warning);
+    }
+
+    warnings.push("Closed switches and ammeters are approximated as low-resistance elements.");
+
+    return this.makeSolverValidation(errors, warnings, {
+      active_branch_count: activeBranches.length,
+      active_source_count: activeSources.length,
+      passive_branch_count: passiveBranches.length,
+      connected_subgraph_count: graph.subgraphs.length,
+      source_subgraph_count: sourceSubgraphs.length
+    });
+  },
+
+  combineValidation(graphValidation, solverValidation) {
+    const errors = [
+      ...graphValidation.errors,
+      ...solverValidation.errors
+    ];
+
+    const warnings = [
+      ...graphValidation.warnings,
+      ...solverValidation.warnings
+    ];
+
+    const status =
+      errors.length > 0
+        ? "invalid"
+        : warnings.length > 0
+          ? "warning"
+          : "valid";
+
+    return {
+      layer: "combined",
+      status,
+      can_simulate: errors.length === 0,
+      errors,
+      warnings,
+      graph: graphValidation,
+      solver: solverValidation
+    };
+  },
+
+  makeSolverValidation(errors, warnings, details = {}) {
+    const status =
+      errors.length > 0
+        ? "invalid"
+        : warnings.length > 0
+          ? "warning"
+          : "valid";
+
+    return {
+      layer: "solver",
+      status,
+      can_simulate: errors.length === 0,
+      errors,
+      warnings,
+      details
+    };
+  },
+
+  analyzeActiveGraph(config, activeBranches) {
+    const adjacency = new Map();
+    const sourceNodeIds = new Set();
+
+    const addNode = (nodeId) => {
+      if (!nodeId) return;
+      if (!adjacency.has(nodeId)) adjacency.set(nodeId, new Set());
+    };
+
+    const addEdge = (a, b) => {
+      if (!a || !b) return;
+      addNode(a);
+      addNode(b);
+      adjacency.get(a).add(b);
+      adjacency.get(b).add(a);
+    };
+
+    for (const branch of activeBranches) {
+      addEdge(branch.from_node, branch.to_node);
+
+      const component = this.getComponent(config, branch.component_id);
+
+      if (component?.type === "voltage_source" || component?.type === "current_source") {
+        sourceNodeIds.add(branch.from_node);
+        sourceNodeIds.add(branch.to_node);
+      }
+    }
+
+    const visited = new Set();
+    const subgraphs = [];
+
+    for (const nodeId of adjacency.keys()) {
+      if (visited.has(nodeId)) continue;
+
+      const stack = [nodeId];
+      const subgraph = [];
+      visited.add(nodeId);
+
+      while (stack.length > 0) {
+        const current = stack.pop();
+        subgraph.push(current);
+
+        for (const neighbor of adjacency.get(current) || []) {
+          if (visited.has(neighbor)) continue;
+          visited.add(neighbor);
+          stack.push(neighbor);
+        }
+      }
+
+      subgraphs.push(subgraph);
+    }
+
+    return {
+      adjacency,
+      subgraphs,
+      sourceNodeIds
+    };
+  },
+
+  getVoltageSourcePathWarnings(config, activeBranches) {
+    const warnings = [];
+
+    const voltageSourceBranches = activeBranches.filter((branch) => {
+      const component = this.getComponent(config, branch.component_id);
+      return component?.type === "voltage_source" && component.enabled !== false;
+    });
+
+    for (const sourceBranch of voltageSourceBranches) {
+      const component = this.getComponent(config, sourceBranch.component_id);
+      if (!component) continue;
+
+      const otherBranches = activeBranches.filter((branch) => {
+        if (branch === sourceBranch) return false;
+        const branchComponent = this.getComponent(config, branch.component_id);
+        return branchComponent?.type !== "voltage_source";
+      });
+
+      const hasReturnPath = this.pathExistsBetweenNodes(
+        sourceBranch.from_node,
+        sourceBranch.to_node,
+        otherBranches
+      );
+
+      if (!hasReturnPath) {
+        warnings.push(`${component.id} may not have a return path from positive to negative through the non-source network.`);
+      }
+    }
+
+    return warnings;
+  },
+
+  pathExistsBetweenNodes(startNode, endNode, branches) {
+    if (!startNode || !endNode) return false;
+    if (startNode === endNode) return true;
+
+    const adjacency = new Map();
+
+    const addEdge = (a, b) => {
+      if (!adjacency.has(a)) adjacency.set(a, new Set());
+      if (!adjacency.has(b)) adjacency.set(b, new Set());
+      adjacency.get(a).add(b);
+      adjacency.get(b).add(a);
+    };
+
+    for (const branch of branches) {
+      if (!branch.from_node || !branch.to_node) continue;
+      addEdge(branch.from_node, branch.to_node);
+    }
+
+    const stack = [startNode];
+    const visited = new Set([startNode]);
+
+    while (stack.length > 0) {
+      const current = stack.pop();
+
+      if (current === endNode) return true;
+
+      for (const neighbor of adjacency.get(current) || []) {
+        if (visited.has(neighbor)) continue;
+        visited.add(neighbor);
+        stack.push(neighbor);
+      }
+    }
+
+    return false;
+  },
+
+  getSingularMatrixHints(config, activeBranches, voltageBranches) {
+    const hints = [];
+    const graph = this.analyzeActiveGraph(config, activeBranches);
+
+    if (graph.subgraphs.length > 1) {
+      hints.push("Likely cause: circuit contains a floating or disconnected subcircuit.");
+    }
+
+    if (voltageBranches.length > 1) {
+      hints.push("Likely cause: circuit may contain an incompatible voltage-source loop.");
+    }
+
+    const noReturnPathWarnings = this.getVoltageSourcePathWarnings(config, activeBranches);
+    if (noReturnPathWarnings.length > 0) {
+      hints.push("Likely cause: no complete path from source positive to source negative.");
+    }
+
+    if (hints.length === 0) {
+      hints.push("Likely cause: circuit is underconstrained, floating, or contains an unsupported ideal-source arrangement.");
+    }
+
+    return hints;
+  },
+
   getActiveBranches(config) {
-    return config.branches.filter((branch) => {
+    const branches = Array.isArray(config.branches) ? config.branches : [];
+
+    return branches.filter((branch) => {
       const component = this.getComponent(config, branch.component_id);
       if (!component) return false;
 
-      if (component.type === "switch" && component.state === "open") {
-        return false;
-      }
-
-      if (component.type === "voltage_source" && component.enabled === false) {
-        return false;
-      }
-
-      if (component.type === "current_source" && component.enabled === false) {
-        return false;
-      }
-
-      if (component.type === "voltmeter") {
-        return false;
-      }
-
-      if (component.type === "unknown" || component.type === "wire_junction") {
-        return false;
-      }
+      if (component.type === "switch" && component.state === "open") return false;
+      if (component.type === "voltage_source" && component.enabled === false) return false;
+      if (component.type === "current_source" && component.enabled === false) return false;
+      if (component.type === "voltmeter") return false;
+      if (component.type === "unknown" || component.type === "wire_junction") return false;
 
       return true;
     });
   },
 
   getGroundNode(config) {
+    const nodes = Array.isArray(config.nodes) ? config.nodes : [];
+
     return (
-      config.nodes.find((node) => node.is_ground) ||
-      config.nodes[0] ||
+      nodes.find((node) => node.is_ground) ||
+      nodes[0] ||
       { id: "N0", is_ground: true }
     );
   },
 
   getComponent(config, componentId) {
-    return config.components.find((component) => component.id === componentId);
+    const components = Array.isArray(config.components) ? config.components : [];
+    return components.find((component) => component.id === componentId);
   },
 
   getBranchResistance(component) {
@@ -186,6 +524,7 @@ window.PhysicsApp.circuitSolver = {
 
     if (a !== null) A[a][a] += g;
     if (b !== null) A[b][b] += g;
+
     if (a !== null && b !== null) {
       A[a][b] -= g;
       A[b][a] -= g;
@@ -225,7 +564,12 @@ window.PhysicsApp.circuitSolver = {
     let current = 0;
     let resistance = null;
 
-    if (component.type === "resistor" || component.type === "bulb" || component.type === "switch" || component.type === "ammeter") {
+    if (
+      component.type === "resistor" ||
+      component.type === "bulb" ||
+      component.type === "switch" ||
+      component.type === "ammeter"
+    ) {
       if (component.type === "switch" && component.state === "open") {
         current = 0;
         resistance = Infinity;

@@ -7,14 +7,14 @@ window.PhysicsApp.api = {
 
     const textFormat = schema
       ? {
-          type: "json_schema",
-          name: schemaName,
-          strict: true,
-          schema
-        }
+        type: "json_schema",
+        name: schemaName,
+        strict: true,
+        schema
+      }
       : {
-          type: "json_object"
-        };
+        type: "json_object"
+      };
 
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
@@ -126,18 +126,23 @@ window.PhysicsApp.api = {
     const ui = window.PhysicsApp.ui;
     const state = window.PhysicsApp.state;
     const circuitPrompts = window.PhysicsApp.circuitPrompts;
-
+    const circuitSchemas = window.PhysicsApp.circuitSchemas;
+  
     if (!circuitPrompts?.extractComponents) {
       throw new Error("Missing window.PhysicsApp.circuitPrompts.extractComponents.");
     }
-
+  
+    if (!circuitSchemas?.componentExtraction) {
+      throw new Error("Missing window.PhysicsApp.circuitSchemas.componentExtraction.");
+    }
+  
     return await this.callOpenAIJSON({
       apiKey: ui.els.apiKeyInput.value.trim(),
       model: ui.els.modelInput.value.trim() || "gpt-4.1-mini",
       prompt: circuitPrompts.extractComponents,
       imageDataUrl: state.uploadedImageBase64,
-      schemaName: "circuit_components",
-      schema: null
+      schemaName: "circuit_components_v1",
+      schema: circuitSchemas.componentExtraction
     });
   },
 
@@ -145,130 +150,171 @@ window.PhysicsApp.api = {
     const ui = window.PhysicsApp.ui;
     const state = window.PhysicsApp.state;
     const circuitPrompts = window.PhysicsApp.circuitPrompts;
-
+    const circuitSchemas = window.PhysicsApp.circuitSchemas;
+  
     if (!circuitPrompts?.extractConnectivity) {
       throw new Error("Missing window.PhysicsApp.circuitPrompts.extractConnectivity.");
     }
-
+  
+    if (!circuitSchemas?.connectivityExtraction) {
+      throw new Error("Missing window.PhysicsApp.circuitSchemas.connectivityExtraction.");
+    }
+  
     const prompt = `
-${circuitPrompts.extractConnectivity}
-
-Use this component extraction from the previous step.
-
-Important:
-- Use the exact component ids.
-- Use the exact terminal ids.
-- Do not rename components.
-- Do not invent extra components unless a visible component was missed and must be included.
-- Build the electrical graph using nodes and branches.
-- A wire path should visually follow the uploaded diagram.
-- If a wire crossing is ambiguous, include it in ambiguities.
-
-Previous component extraction:
-${JSON.stringify(componentExtraction, null, 2)}
-`.trim();
-
+  ${circuitPrompts.extractConnectivity}
+  
+  Use this component extraction from the previous step.
+  
+  Important:
+  - Use the exact component ids.
+  - Use the exact terminal ids.
+  - Do not rename components.
+  - Do not rename terminals.
+  - Do not invent extra components unless a visible component was missed and must be included in an ambiguity.
+  - Build the electrical graph using nodes and branches.
+  - Do not use terminal_map.
+  - A wire path should visually follow the uploaded diagram.
+  - If a wire crossing is ambiguous, include it in ambiguities.
+  
+  Previous component extraction:
+  ${JSON.stringify(componentExtraction, null, 2)}
+  `.trim();
+  
     return await this.callOpenAIJSON({
       apiKey: ui.els.apiKeyInput.value.trim(),
       model: ui.els.modelInput.value.trim() || "gpt-4.1-mini",
       prompt,
       imageDataUrl: state.uploadedImageBase64,
-      schemaName: "circuit_connectivity",
-      schema: null
+      schemaName: "circuit_connectivity_v1",
+      schema: circuitSchemas.connectivityExtraction
     });
   },
 
   mergeCircuitExtraction(componentExtraction, connectivityExtraction) {
-    const image =
-      componentExtraction.image ||
-      connectivityExtraction.image ||
-      {
-        width_px: null,
-        height_px: null
-      };
-
-    const components = Array.isArray(componentExtraction.components)
-      ? componentExtraction.components
-      : [];
-
-    const wires = Array.isArray(connectivityExtraction.wires)
-      ? connectivityExtraction.wires
-      : [];
-
-    const nodes = Array.isArray(connectivityExtraction.nodes)
-      ? connectivityExtraction.nodes
-      : [];
-
-    const branches = Array.isArray(connectivityExtraction.branches)
-      ? connectivityExtraction.branches
-      : [];
-
-    const measurements = Array.isArray(connectivityExtraction.measurements)
-      ? connectivityExtraction.measurements
-      : [];
-
-    const ambiguities = [
-      ...(Array.isArray(componentExtraction.ambiguities)
-        ? componentExtraction.ambiguities
-        : []),
-      ...(Array.isArray(connectivityExtraction.ambiguities)
-        ? connectivityExtraction.ambiguities
-        : [])
-    ];
-
-    return {
-      diagram_type: "circuit",
-      circuit_kind:
-        componentExtraction.circuit_kind ||
-        connectivityExtraction.circuit_kind ||
-        "dc_resistive",
-
-      image,
-
-      components,
-      wires,
-      nodes,
-      branches,
-      measurements,
-      ambiguities,
-
-      defaults: {
-        resistance_ohm: 100,
-        bulb_resistance_ohm: 50,
-        voltage_V: 9,
-        current_A: 0.1
-      },
-
-      validity: {
-        status: "unchecked",
-        can_simulate: false,
-        messages: []
-      },
-
-      extraction_debug: {
-        component_extraction: componentExtraction,
-        connectivity_extraction: connectivityExtraction
-      }
-    };
+    const canonicalizer = window.PhysicsApp.circuitCanonicalizer;
+  
+    if (!canonicalizer?.buildCanonical) {
+      throw new Error("Missing window.PhysicsApp.circuitCanonicalizer.buildCanonical.");
+    }
+  
+    return canonicalizer.buildCanonical(componentExtraction, connectivityExtraction);
   },
 
   async extractCircuit() {
     const ui = window.PhysicsApp.ui;
     const normalizers = window.PhysicsApp.normalizers;
-
+  
     ui.setBusy(true, "Extracting circuit components...");
     const componentExtraction = await this.extractCircuitComponents();
-
+  
     ui.setBusy(true, "Extracting circuit connectivity...");
     const connectivityExtraction =
       await this.extractCircuitConnectivity(componentExtraction);
-
+  
     const merged = this.mergeCircuitExtraction(
       componentExtraction,
       connectivityExtraction
     );
+  
+    const normalized = normalizers.normalizeConfig(merged);
+  
+    return await this.maybeCritiqueCircuit(normalized);
+  },
 
-    return normalizers.normalizeConfig(merged);
+  async maybeCritiqueCircuit(circuitConfig) {
+    const ui = window.PhysicsApp.ui;
+    const state = window.PhysicsApp.state;
+    const circuitPrompts = window.PhysicsApp.circuitPrompts;
+    const circuitSchemas = window.PhysicsApp.circuitSchemas;
+    const validator = window.PhysicsApp.circuitValidator;
+    const solver = window.PhysicsApp.circuitSolver;
+  
+    if (!circuitPrompts?.checkGraph) {
+      return circuitConfig;
+    }
+  
+    const graphValidation = validator
+      ? (
+          typeof validator.validateGraph === "function"
+            ? validator.validateGraph(circuitConfig)
+            : validator.validate(circuitConfig)
+        )
+      : {
+          errors: [],
+          warnings: ["Circuit validator is not loaded."]
+        };
+  
+    const solveResult = solver ? solver.solve(circuitConfig) : null;
+  
+    const hasGraphProblems =
+      graphValidation.errors.length > 0 ||
+      graphValidation.warnings.length > 0;
+  
+    const hasAmbiguities =
+      Array.isArray(circuitConfig.ambiguities) &&
+      circuitConfig.ambiguities.length > 0;
+  
+    const hasSolveFailure =
+      solveResult && solveResult.ok === false;
+  
+    const shouldCritique =
+      hasGraphProblems ||
+      hasAmbiguities ||
+      hasSolveFailure;
+  
+    if (!shouldCritique) {
+      return circuitConfig;
+    }
+  
+    ui.setBusy(true, "Critiquing circuit graph...");
+  
+    const prompt = `
+  ${circuitPrompts.checkGraph}
+  
+  Graph validation result:
+  ${JSON.stringify(graphValidation, null, 2)}
+  
+  Solver result:
+  ${JSON.stringify(
+    solveResult
+      ? {
+          ok: solveResult.ok,
+          messages: solveResult.messages,
+          validation: solveResult.validation
+        }
+      : null,
+    null,
+    2
+  )}
+  
+  Canonical circuit JSON:
+  ${JSON.stringify(circuitConfig, null, 2)}
+  `.trim();
+  
+    const critique = await this.callOpenAIJSON({
+      apiKey: ui.els.apiKeyInput.value.trim(),
+      model: ui.els.modelInput.value.trim() || "gpt-4.1-mini",
+      prompt,
+      imageDataUrl: state.uploadedImageBase64,
+      schemaName: "circuit_graph_critique_v1",
+      schema: circuitSchemas?.graphCritique || null
+    });
+  
+    circuitConfig.ai_graph_critique = critique;
+    circuitConfig.extraction_debug = {
+      ...(circuitConfig.extraction_debug || {}),
+      graph_validation: graphValidation,
+      solver_validation: solveResult
+        ? {
+            ok: solveResult.ok,
+            messages: solveResult.messages,
+            validation: solveResult.validation
+          }
+        : null,
+      graph_critique: critique
+    };
+  
+    return circuitConfig;
   },
 
   async classifyAndExtract() {

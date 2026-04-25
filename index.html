@@ -93,6 +93,26 @@
             <input type="checkbox" id="showVectorsCheckbox" checked />
             <span>Vectors / forces</span>
           </label>
+          <label class="check-row">
+            <input type="checkbox" id="debugComponentBoxesCheckbox" />
+            <span>Boxes</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="debugTerminalsCheckbox" />
+            <span>Terminals</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="debugNodesCheckbox" />
+            <span>Nodes</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="debugBranchesCheckbox" />
+            <span>Branches</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="debugWirePathsCheckbox" />
+            <span>Wire paths</span>
+          </label>
         </div>
 
         <div id="controlsContainer" class="controls"></div>
@@ -108,12 +128,14 @@
   <script src="js/testConfigs.js"></script>
   <script src="js/utils.js"></script>
   <script src="js/schemas.js"></script>
+  <script src="js/circuitSchema.js"></script>
+  <script src="js/circuitCanonicalizer.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/normalizers.js"></script>
   <script src="js/api.js"></script>
   <script src="simulations/incline.js"></script>
   <script src="simulations/projectile.js"></script>
-  <script src="simulations/spring.js"></script>  
+  <script src="simulations/spring.js"></script>
 
   <script src="js/circuitDefaults.js"></script>
   <script src="js/circuitValidator.js"></script>

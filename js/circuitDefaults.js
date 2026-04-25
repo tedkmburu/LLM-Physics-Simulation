@@ -1,10 +1,18 @@
 window.PhysicsApp = window.PhysicsApp || {};
 
 window.PhysicsApp.circuitDefaults = {
-  applyCircuitDefaults(config) {
+  applyCircuitDefaults(config, options = {}) {
+    const repairGraph = options.repairGraph !== false;
     const normalized = {
+      schema_version: config.schema_version || null,
       diagram_type: "circuit",
       circuit_kind: config.circuit_kind || "dc_resistive",
+      coordinate_system: config.coordinate_system || {
+        origin: "top_left",
+        x_axis: "right",
+        y_axis: "down",
+        units: "px"
+      },
       image: {
         width_px: this.numberOrDefault(config.image?.width_px, 800),
         height_px: this.numberOrDefault(config.image?.height_px, 500)
@@ -45,18 +53,20 @@ window.PhysicsApp.circuitDefaults = {
       return this.normalizeBranch(branch);
     });
 
-    this.ensureGroundNode(normalized);
-    this.ensureBranchesForSimpleComponents(normalized);
-    this.ensureNodesForLooseBranches(normalized);
+    if (repairGraph) {
+      this.ensureGroundNode(normalized);
+      this.ensureBranchesForSimpleComponents(normalized);
+      this.ensureNodesForLooseBranches(normalized);
+    }
 
     const validation = window.PhysicsApp.circuitValidator
       ? window.PhysicsApp.circuitValidator.validate(normalized)
       : {
-          status: "unchecked",
-          can_simulate: false,
-          errors: [],
-          warnings: ["Circuit validator not loaded."]
-        };
+        status: "unchecked",
+        can_simulate: false,
+        errors: [],
+        warnings: ["Circuit validator not loaded."]
+      };
 
     normalized.validity = {
       status: validation.status,
@@ -137,7 +147,16 @@ window.PhysicsApp.circuitDefaults = {
       return {
         quantity: value.quantity || this.defaultQuantity(type),
         value: value.value === undefined ? null : value.value,
-        unit: value.unit || this.defaultUnit(type)
+        unit: value.unit || this.defaultUnit(type),
+        source:
+          value.source ||
+          (value.value === null || value.value === undefined
+            ? "unknown"
+            : "visible"),
+        confidence:
+          value.confidence === undefined || value.confidence === null
+            ? null
+            : Number(value.confidence)
       };
     }
 
@@ -145,7 +164,9 @@ window.PhysicsApp.circuitDefaults = {
       return {
         quantity: "resistance",
         value: defaults.resistance_ohm,
-        unit: "ohm"
+        unit: "ohm",
+        source: "defaulted",
+        confidence: null
       };
     }
 
@@ -153,7 +174,9 @@ window.PhysicsApp.circuitDefaults = {
       return {
         quantity: "resistance",
         value: defaults.bulb_resistance_ohm,
-        unit: "ohm"
+        unit: "ohm",
+        source: "defaulted",
+        confidence: null
       };
     }
 
@@ -161,7 +184,9 @@ window.PhysicsApp.circuitDefaults = {
       return {
         quantity: "voltage",
         value: defaults.voltage_V,
-        unit: "V"
+        unit: "V",
+        source: "defaulted",
+        confidence: null
       };
     }
 
@@ -169,22 +194,18 @@ window.PhysicsApp.circuitDefaults = {
       return {
         quantity: "current",
         value: defaults.current_A,
-        unit: "A"
-      };
-    }
-
-    if (type === "switch") {
-      return {
-        quantity: "state",
-        value: null,
-        unit: null
+        unit: "A",
+        source: "defaulted",
+        confidence: null
       };
     }
 
     return {
       quantity: this.defaultQuantity(type),
       value: null,
-      unit: this.defaultUnit(type)
+      unit: this.defaultUnit(type),
+      source: "unknown",
+      confidence: null
     };
   },
 
@@ -215,7 +236,12 @@ window.PhysicsApp.circuitDefaults = {
         point_px: this.pointOrDefault(
           terminal.point_px,
           this.defaultTerminalPoint(component.bbox_px, index)
-        )
+        ),
+        side: terminal.side || "unknown",
+        confidence:
+          terminal.confidence === undefined || terminal.confidence === null
+            ? null
+            : Number(terminal.confidence)
       };
     });
 
@@ -225,7 +251,9 @@ window.PhysicsApp.circuitDefaults = {
       const index = terminals.length;
       terminals.push({
         id: `${component.id}.${index === 0 ? "a" : "b"}`,
-        point_px: this.defaultTerminalPoint(component.bbox_px, index)
+        point_px: this.defaultTerminalPoint(component.bbox_px, index),
+        side: "unknown",
+        confidence: null
       });
     }
 
@@ -233,7 +261,7 @@ window.PhysicsApp.circuitDefaults = {
   },
 
   expectedTerminalCount(type) {
-    if (type === "wire_junction") return 1;
+    if (type === "wire_junction") return 2;
     return 2;
   },
 
@@ -256,7 +284,11 @@ window.PhysicsApp.circuitDefaults = {
       id: node.id || `N${index}`,
       terminal_ids: Array.isArray(node.terminal_ids) ? node.terminal_ids : [],
       position_px: this.pointOrDefault(node.position_px, [120 + index * 60, 120]),
-      is_ground: Boolean(node.is_ground)
+      is_ground: Boolean(node.is_ground),
+      confidence:
+        node.confidence === undefined || node.confidence === null
+          ? null
+          : Number(node.confidence)
     };
   },
 
@@ -266,16 +298,43 @@ window.PhysicsApp.circuitDefaults = {
       path_px: Array.isArray(wire.path_px) ? wire.path_px : [],
       connected_terminal_ids: Array.isArray(wire.connected_terminal_ids)
         ? wire.connected_terminal_ids
-        : []
+        : [],
+      node_id: wire.node_id ?? null,
+      confidence:
+        wire.confidence === undefined || wire.confidence === null
+          ? null
+          : Number(wire.confidence)
     };
   },
 
   normalizeBranch(branch) {
+    const fromTerminal = branch.from_terminal ?? null;
+    const toTerminal = branch.to_terminal ?? null;
+    const fromNode = branch.from_node;
+    const toNode = branch.to_node;
+
+    const terminalMap =
+      branch.terminal_map ||
+      (fromTerminal && toTerminal
+        ? {
+            [fromTerminal]: fromNode,
+            [toTerminal]: toNode
+          }
+        : {});
+
     return {
+      id: branch.id || `B_${branch.component_id || "unknown"}`,
       component_id: branch.component_id,
-      from_node: branch.from_node,
-      to_node: branch.to_node,
-      terminal_map: branch.terminal_map || {}
+      from_terminal: fromTerminal,
+      to_terminal: toTerminal,
+      from_node: fromNode,
+      to_node: toNode,
+      role: branch.role || "unknown",
+      confidence:
+        branch.confidence === undefined || branch.confidence === null
+          ? null
+          : Number(branch.confidence),
+      terminal_map: terminalMap
     };
   },
 
@@ -316,9 +375,14 @@ window.PhysicsApp.circuitDefaults = {
       if (!nodeA || !nodeB) continue;
 
       config.branches.push({
+        id: `B_${component.id}`,
         component_id: component.id,
+        from_terminal: component.terminals[0].id,
+        to_terminal: component.terminals[1].id,
         from_node: nodeA.id,
         to_node: nodeB.id,
+        role: this.defaultBranchRole(component.type),
+        confidence: null,
         terminal_map: {
           [component.terminals[0].id]: nodeA.id,
           [component.terminals[1].id]: nodeB.id
@@ -401,9 +465,20 @@ window.PhysicsApp.circuitDefaults = {
   },
 
   numberOrDefault(value, fallback) {
-    if (value === null || value === undefined || value === "") return fallback;
+    if (value === null || value === undefined || value === "") {
+      return fallback;
+    }
+  
     const n = Number(value);
     return Number.isFinite(n) ? n : fallback;
+  },
+
+  defaultBranchRole(type) {
+    if (type === "voltage_source" || type === "current_source") return "source";
+    if (type === "switch") return "switch";
+    if (type === "ammeter" || type === "voltmeter") return "meter";
+    if (type === "unknown" || type === "wire_junction") return "unknown";
+    return "passive";
   },
 
   inferOrientation(bbox) {

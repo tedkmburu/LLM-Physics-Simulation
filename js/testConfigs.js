@@ -258,51 +258,75 @@ window.PhysicsApp.testConfigs = {
   
     branches: [
       {
+        id: "B_V1",
         component_id: "V1",
+        from_terminal: "V1.plus",
+        to_terminal: "V1.minus",
         from_node: "N1",
         to_node: "N0",
+        role: "source",
+        confidence: null,
         terminal_map: {
           "V1.plus": "N1",
           "V1.minus": "N0"
         }
       },
-  
+
       {
+        id: "B_R1",
         component_id: "R1",
+        from_terminal: "R1.a",
+        to_terminal: "R1.b",
         from_node: "N1",
         to_node: "N2",
+        role: "passive",
+        confidence: null,
         terminal_map: {
           "R1.a": "N1",
           "R1.b": "N2"
         }
       },
-  
+
       {
+        id: "B_R2",
         component_id: "R2",
+        from_terminal: "R2.a",
+        to_terminal: "R2.b",
         from_node: "N2",
         to_node: "N0",
+        role: "passive",
+        confidence: null,
         terminal_map: {
           "R2.a": "N2",
           "R2.b": "N0"
         }
       },
-  
+
       {
+        id: "B_S1",
         component_id: "S1",
+        from_terminal: "S1.a",
+        to_terminal: "S1.b",
         from_node: "N2",
         to_node: "N3",
+        role: "switch",
+        confidence: null,
         terminal_map: {
           "S1.a": "N2",
           "S1.b": "N3"
         }
       },
-  
+
       {
+        id: "B_R3",
         component_id: "R3",
+        from_terminal: "R3.a",
+        to_terminal: "R3.b",
         from_node: "N3",
         to_node: "N0",
+        role: "passive",
+        confidence: null,
         terminal_map: {
-          "S1.b": "N3",
           "R3.a": "N3",
           "R3.b": "N0"
         }

@@ -145,7 +145,11 @@ window.PhysicsApp.normalizers = {
   },
 
   normalizeCircuit(config) {
-    return window.PhysicsApp.circuitDefaults.applyCircuitDefaults(config);
+    const isCanonicalCircuit = config.schema_version === "circuit_v1";
+
+    return window.PhysicsApp.circuitDefaults.applyCircuitDefaults(config, {
+      repairGraph: !isCanonicalCircuit
+    });
   },
 
   validateConfig(config) {
