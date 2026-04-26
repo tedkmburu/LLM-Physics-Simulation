@@ -146,6 +146,7 @@ window.PhysicsApp.simulations.runInclinePlane = function runInclinePlane(config)
   state.currentP5 = new p5((p) => {
     let originalImg = null;
     let lastTime = 0;
+    let viewport = null;
 
     const blockSize = 48;
     const metersPerPixel = 0.02;
@@ -172,8 +173,15 @@ window.PhysicsApp.simulations.runInclinePlane = function runInclinePlane(config)
     };
 
     p.setup = () => {
-      const canvas = p.createCanvas(ui.els.simulationContainer.clientWidth, 520);
-      canvas.parent(ui.els.simulationContainer);
+      const created = ui.createSimulationCanvas(p, {
+        viewHeight: 520,
+        padX: 420,
+        padY: 240,
+        extraRight: 420,
+        extraBottom: 340
+      });
+      
+      viewport = created.viewport;
       lastTime = p.millis() / 1000;
     };
 
@@ -181,24 +189,33 @@ window.PhysicsApp.simulations.runInclinePlane = function runInclinePlane(config)
       const now = p.millis() / 1000;
       const dt = Math.min(now - lastTime, 0.04);
       lastTime = now;
-
+    
       if (!state.isPaused) {
         updatePhysics(dt);
       }
-
-      drawBackground();
-      drawOverlay();
-
-      const g = getGeometry();
-
-      drawTextbookIncline(g);
-      drawBlock(g);
-
-      if (state.showVectors) {
-        drawForces(g);
+    
+      ui.drawSimulationCanvasBackground(p);
+    
+      let g;
+    
+      const previous = ui.beginSimulationWorld(p, viewport);
+    
+      try {
+        drawOverlay();
+    
+        g = getGeometry();
+    
+        drawTextbookIncline(g);
+        drawBlock(g);
+    
+        if (state.showVectors) {
+          drawForces(g);
+        }
+      } finally {
+        ui.endSimulationWorld(p, previous);
       }
-
-      drawReadout(g);
+    
+      updateHud(g);
     };
 
     function getGeometry() {
@@ -467,7 +484,7 @@ window.PhysicsApp.simulations.runInclinePlane = function runInclinePlane(config)
       const radius = 42;
       const labelRadius = 64;
       const steps = 28;
-    
+
       // The angle marker should always be drawn at the downhill/lower corner.
       // That corner is g.bottom.
       //
@@ -478,43 +495,43 @@ window.PhysicsApp.simulations.runInclinePlane = function runInclinePlane(config)
         sim.downhillDirection === "left_to_right"
           ? Math.PI
           : 0;
-    
+
       const rampAngle =
         sim.downhillDirection === "left_to_right"
           ? Math.PI + g.theta
           : -g.theta;
-    
+
       p.push();
-    
+
       p.stroke(88, 101, 242);
       p.strokeWeight(2);
       p.noFill();
-    
+
       p.beginShape();
-    
+
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const a = p.lerp(baseAngle, rampAngle, t);
-    
+
         const x = g.bottom.x + Math.cos(a) * radius;
         const y = g.bottom.y + Math.sin(a) * radius;
-    
+
         p.vertex(x, y);
       }
-    
+
       p.endShape();
-    
+
       // Label halfway between the base ray and the ramp ray.
       const midAngle = (baseAngle + rampAngle) / 2;
       const labelX = g.bottom.x + Math.cos(midAngle) * labelRadius;
       const labelY = g.bottom.y + Math.sin(midAngle) * labelRadius;
-    
+
       p.noStroke();
       p.fill(88, 101, 242);
       p.textSize(12);
       p.textAlign(p.CENTER, p.CENTER);
       p.text(`${sim.angleDeg.toFixed(0)}°`, labelX, labelY);
-    
+
       p.pop();
     }
 
@@ -656,53 +673,24 @@ window.PhysicsApp.simulations.runInclinePlane = function runInclinePlane(config)
       p.pop();
     }
 
-    function drawReadout(g) {
+    function updateHud(g) {
+      if (!g) return;
+    
       const theta = p.radians(sim.angleDeg);
       const gravityAlongRamp = sim.gravity * Math.sin(theta);
-      const frictionAccel = sim.mu * sim.gravity * Math.cos(theta);
-      const friction = getFrictionState();
-
-      let approxAcceleration = 0;
-
-      if (friction.type === "static" && Math.abs(sim.velocity) < 0.015) {
-        approxAcceleration = 0;
-      } else {
-        approxAcceleration = gravityAlongRamp - frictionAccel;
-      }
-
-      p.push();
-
-      const x = 18;
-      const y = 18;
-      const w = 214;
-      const h = 122;
-
-      p.noStroke();
-      p.fill(...colors.panel, 238);
-      p.rect(x, y, w, h, 16);
-
-      p.stroke(220, 226, 236);
-      p.noFill();
-      p.rect(x, y, w, h, 16);
-
-      p.noStroke();
-      p.fill(...colors.ink);
-      p.textAlign(p.LEFT, p.TOP);
-      p.textSize(13);
-      p.text("Incline plane", x + 14, y + 12);
-
-      p.fill(...colors.muted);
-      p.textSize(12);
-      p.text(`θ: ${sim.angleDeg.toFixed(0)}°`, x + 14, y + 38);
-      p.text(`v: ${sim.velocity.toFixed(2)} m/s`, x + 14, y + 58);
-      p.text(`a: ${approxAcceleration.toFixed(2)} m/s²`, x + 14, y + 78);
-      p.text(`μ: ${sim.mu.toFixed(2)}`, x + 14, y + 98);
-
-      p.fill(...colors.friction);
-      p.textAlign(p.RIGHT, p.TOP);
-      p.text(friction.type === "static" ? "static f" : "kinetic f", x + w - 14, y + 12);
-
-      p.pop();
+      const normalAccel = sim.gravity * Math.cos(theta);
+      const frictionAccel = sim.mu * normalAccel;
+    
+      ui.setSimulationHud(`
+        <strong>Incline plane</strong>
+        <div class="hud-row"><span>angle</span><span class="hud-value">${sim.angleDeg.toFixed(0)}°</span></div>
+        <div class="hud-row"><span>downhill</span><span class="hud-value">${sim.downhillDirection.replaceAll("_", " ")}</span></div>
+        <div class="hud-row"><span>mass</span><span class="hud-value">${sim.mass.toFixed(1)} kg</span></div>
+        <div class="hud-row"><span>μ</span><span class="hud-value">${sim.mu.toFixed(2)}</span></div>
+        <div class="hud-row"><span>v</span><span class="hud-value">${sim.velocity.toFixed(2)} m/s</span></div>
+        <div class="hud-row"><span>g sin θ</span><span class="hud-value">${gravityAlongRamp.toFixed(2)} m/s²</span></div>
+        <div class="hud-row"><span>μg cos θ</span><span class="hud-value">${frictionAccel.toFixed(2)} m/s²</span></div>
+      `);
     }
   });
 };

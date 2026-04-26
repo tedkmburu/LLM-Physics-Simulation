@@ -102,6 +102,11 @@
       ui.setJSON(testConfigs.circuit);
       ui.setMessage("Loaded circuit test JSON.");
     });
+
+    ui.els.loadLensBtn.addEventListener("click", () => {
+      ui.setJSON(testConfigs.lens);
+      ui.setMessage("Loaded lens test JSON.");
+    });
   }
 
   async function handleImageUpload(event) {

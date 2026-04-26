@@ -9,4 +9,8 @@ window.PhysicsApp.state = {
   showOverlay: false,
   showVectors: true,
   activeSimulationType: null,
+
+  // Shared pan state for the simulation viewport.
+  isPanningSimulation: false,
+  didPanSimulation: false
 };

@@ -75,6 +75,38 @@ window.PhysicsApp.testConfigs = {
     ]
   },
 
+  lens: {
+    diagram_type: "lens",
+    image: { width_px: 800, height_px: 500 },
+    detected_elements: {
+      lens: {
+        type: "convex",
+        center_px: [400, 250],
+        height_px: 260,
+        focal_length_px: 120
+      },
+      object: {
+        base_px: [250, 250],
+        height_px: 110
+      },
+      focal_points: {
+        left_px: [280, 250],
+        right_px: [520, 250],
+        visible: true
+      }
+    },
+    parameters: {
+      object_distance_cm: null,
+      object_height_cm: null,
+      focal_length_cm: null
+    },
+    missing_fields: [
+      "object_distance_cm",
+      "object_height_cm",
+      "focal_length_cm"
+    ]
+  },
+
   circuit: {
     diagram_type: "circuit",
     circuit_kind: "dc_resistive",

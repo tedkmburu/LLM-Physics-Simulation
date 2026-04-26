@@ -160,6 +160,7 @@ window.PhysicsApp.simulations.runSpringMass = function runSpringMass(config) {
   state.currentP5 = new p5((p) => {
     let originalImg = null;
     let lastTime = 0;
+    let viewport = null;
 
     const pixelsPerMeter = 70;
     const blockSize = 58;
@@ -191,28 +192,47 @@ window.PhysicsApp.simulations.runSpringMass = function runSpringMass(config) {
     };
 
     p.setup = () => {
-      const canvas = p.createCanvas(ui.els.simulationContainer.clientWidth, 520);
-      canvas.parent(ui.els.simulationContainer);
+      const created = ui.createSimulationCanvas(p, {
+        viewHeight: 520,
+        padX: 420,
+        padY: 240,
+        extraRight: 420,
+        extraBottom: 340
+      });
+      
+      viewport = created.viewport;
       lastTime = p.millis() / 1000;
       recordWavePoint();
     };
 
     p.draw = () => {
-      const now = p.millis() / 1000;
-      const dt = Math.min(now - lastTime, 0.04);
-      lastTime = now;
-
-      if (!state.isPaused) {
-        updatePhysics(dt);
-      }
-
-      const scene = getScene();
-
-      drawBackground();
-      drawOverlay();
-      drawScene(scene);
-      drawWavePanel(scene);
-      drawReadout(scene);
+      p.draw = () => {
+        const now = p.millis() / 1000;
+        const dt = Math.min(now - lastTime, 0.04);
+        lastTime = now;
+      
+        if (!state.isPaused) {
+          updatePhysics(dt);
+        }
+      
+        ui.drawSimulationCanvasBackground(p);
+      
+        let scene;
+      
+        const previous = ui.beginSimulationWorld(p, viewport);
+      
+        try {
+          scene = getScene();
+      
+          drawOverlay();
+          drawScene(scene);
+          drawWavePanel(scene);
+        } finally {
+          ui.endSimulationWorld(p, previous);
+        }
+      
+        updateHud(scene);
+      };
     };
 
     function getScene() {
@@ -846,55 +866,28 @@ window.PhysicsApp.simulations.runSpringMass = function runSpringMass(config) {
       p.pop();
     }
 
-    function drawReadout(scene) {
+    function updateHud(scene) {
       const stats = getSpringStats();
-
-      p.push();
-
-      const x = 18;
-      const y = 18;
-      const w = 246;
-      const h = 172;
-
-      p.noStroke();
-      p.fill(...colors.panel, 238);
-      p.rect(x, y, w, h, 16);
-
-      p.stroke(220, 226, 236);
-      p.noFill();
-      p.rect(x, y, w, h, 16);
-
-      p.noStroke();
-      p.fill(...colors.ink);
-      p.textAlign(p.LEFT, p.TOP);
-      p.textSize(13);
-      p.text("Spring-mass system", x + 14, y + 12);
-
-      p.fill(...colors.muted);
-      p.textSize(12);
-      p.text(`orientation: ${sim.orientation}`, x + 14, y + 38);
-      p.text(`x: ${sim.x.toFixed(2)} m`, x + 14, y + 58);
-      p.text(`v: ${sim.v.toFixed(2)} m/s`, x + 14, y + 78);
-      p.text(`a: ${stats.acceleration.toFixed(2)} m/s²`, x + 14, y + 98);
-      p.text(`Fₛ: ${stats.springForce.toFixed(2)} N`, x + 14, y + 118);
-
-      if (sim.orientation === "vertical") {
-        p.text(`xₑq: ${stats.equilibriumDisplacement.toFixed(2)} m`, x + 14, y + 138);
-      } else {
-        p.text(`xₑq: 0.00 m`, x + 14, y + 138);
-      }
-
-      p.fill(...colors.wave);
-      p.textAlign(p.RIGHT, p.TOP);
-
-      if (Number.isFinite(stats.period)) {
-        p.text(`T ${stats.period.toFixed(2)} s`, x + w - 14, y + 38);
-        p.text(`f ${stats.frequency.toFixed(2)} Hz`, x + w - 14, y + 58);
-      } else {
-        p.text("overdamped", x + w - 14, y + 38);
-      }
-
-      p.pop();
+    
+      const periodText = Number.isFinite(stats.period)
+        ? `${stats.period.toFixed(2)} s`
+        : "∞";
+    
+      const frequencyText = Number.isFinite(stats.frequency)
+        ? `${stats.frequency.toFixed(2)} Hz`
+        : "0.00 Hz";
+    
+      ui.setSimulationHud(`
+        <strong>Spring-mass</strong>
+        <div class="hud-row"><span>orientation</span><span class="hud-value">${sim.orientation}</span></div>
+        <div class="hud-row"><span>mass</span><span class="hud-value">${sim.mass.toFixed(1)} kg</span></div>
+        <div class="hud-row"><span>k</span><span class="hud-value">${sim.k.toFixed(1)} N/m</span></div>
+        <div class="hud-row"><span>damping</span><span class="hud-value">${sim.damping.toFixed(2)}</span></div>
+        <div class="hud-row"><span>x</span><span class="hud-value">${sim.x.toFixed(2)} m</span></div>
+        <div class="hud-row"><span>v</span><span class="hud-value">${sim.v.toFixed(2)} m/s</span></div>
+        <div class="hud-row"><span>period</span><span class="hud-value">${periodText}</span></div>
+        <div class="hud-row"><span>frequency</span><span class="hud-value">${frequencyText}</span></div>
+      `);
     }
   });
 };

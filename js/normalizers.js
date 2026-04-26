@@ -9,6 +9,7 @@ window.PhysicsApp.normalizers = {
     if (config.diagram_type === "incline_plane") return this.normalizeIncline(config);
     if (config.diagram_type === "projectile_motion") return this.normalizeProjectile(config);
     if (config.diagram_type === "spring_mass") return this.normalizeSpring(config);
+    if (config.diagram_type === "lens") return this.normalizeLens(config);
     if (config.diagram_type === "circuit") return this.normalizeCircuit(config);
 
     return {
@@ -144,6 +145,54 @@ window.PhysicsApp.normalizers = {
     };
   },
 
+  normalizeLens(config) {
+    const u = window.PhysicsApp.utils;
+    const lens = config.detected_elements?.lens ?? {};
+    const object = config.detected_elements?.object ?? {};
+    const focalPoints = config.detected_elements?.focal_points ?? {};
+    const params = config.parameters ?? {};
+    const image = config.image ?? {};
+
+    const lensType =
+      lens.type === "concave" || lens.type === "convex"
+        ? lens.type
+        : "convex";
+
+    const center = u.pointOrDefault(lens.center_px, [400, 250]);
+    const focalLengthPx = u.numberOrDefault(lens.focal_length_px, 120);
+
+    return {
+      diagram_type: "lens",
+      image: {
+        width_px: u.numberOrDefault(image.width_px, 800),
+        height_px: u.numberOrDefault(image.height_px, 500)
+      },
+      detected_elements: {
+        lens: {
+          type: lensType,
+          center_px: center,
+          height_px: u.numberOrDefault(lens.height_px, 260),
+          focal_length_px: focalLengthPx
+        },
+        object: {
+          base_px: u.pointOrDefault(object.base_px, [250, center[1]]),
+          height_px: u.numberOrDefault(object.height_px, 110)
+        },
+        focal_points: {
+          left_px: u.pointOrDefault(focalPoints.left_px, [center[0] - focalLengthPx, center[1]]),
+          right_px: u.pointOrDefault(focalPoints.right_px, [center[0] + focalLengthPx, center[1]]),
+          visible: focalPoints.visible ?? true
+        }
+      },
+      parameters: {
+        object_distance_cm: params.object_distance_cm ?? null,
+        object_height_cm: params.object_height_cm ?? null,
+        focal_length_cm: params.focal_length_cm ?? null
+      },
+      missing_fields: Array.isArray(config.missing_fields) ? config.missing_fields : []
+    };
+  },
+
   normalizeCircuit(config) {
     const isCanonicalCircuit = config.schema_version === "circuit_v1";
 
@@ -160,12 +209,12 @@ window.PhysicsApp.normalizers = {
       errors.push("Missing diagram_type.");
     }
 
-    if (!["incline_plane", "projectile_motion", "spring_mass", "circuit", "unsupported"].includes(config.diagram_type)) {
+    if (!["incline_plane", "projectile_motion", "spring_mass", "circuit", "lens", "unsupported"].includes(config.diagram_type)) {
       errors.push(`Unknown diagram_type: ${config.diagram_type}`);
     }
 
     if (config.diagram_type === "unsupported") {
-      errors.push("Unsupported diagram type. Try one of the three supported simulation types.");
+      errors.push("Unsupported diagram type. Try one of the supported simulation types.");
     }
 
     if (config.missing_fields?.length) {

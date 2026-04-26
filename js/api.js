@@ -89,19 +89,22 @@ window.PhysicsApp.api = {
     const promptByType = {
       incline_plane: prompts.incline,
       projectile_motion: prompts.projectile,
-      spring_mass: prompts.spring
+      spring_mass: prompts.spring,
+      lens: prompts.lens
     };
-
+    
     const schemaByType = {
       incline_plane: schemas.incline,
       projectile_motion: schemas.projectile,
-      spring_mass: schemas.spring
+      spring_mass: schemas.spring,
+      lens: schemas.lens
     };
-
+    
     const nameByType = {
       incline_plane: "incline_config",
       projectile_motion: "projectile_config",
-      spring_mass: "spring_config"
+      spring_mass: "spring_config",
+      lens: "lens_config"
     };
 
     if (!promptByType[diagramType]) {

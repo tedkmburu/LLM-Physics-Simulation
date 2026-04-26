@@ -105,6 +105,7 @@ window.PhysicsApp.simulations.runProjectileMotion = function runProjectileMotion
   state.currentP5 = new p5((p) => {
     let originalImg = null;
     let lastTime = 0;
+    let viewport = null;
 
     const ballRadius = 12;
     const platformHeightPx = 18;
@@ -135,8 +136,15 @@ window.PhysicsApp.simulations.runProjectileMotion = function runProjectileMotion
     };
 
     p.setup = () => {
-      const canvas = p.createCanvas(ui.els.simulationContainer.clientWidth, 520);
-      canvas.parent(ui.els.simulationContainer);
+      const created = ui.createSimulationCanvas(p, {
+        viewHeight: 520,
+        padX: 420,
+        padY: 240,
+        extraRight: 520,
+        extraBottom: 340
+      });
+      
+      viewport = created.viewport;
       lastTime = p.millis() / 1000;
     };
 
@@ -144,24 +152,34 @@ window.PhysicsApp.simulations.runProjectileMotion = function runProjectileMotion
       const now = p.millis() / 1000;
       const dt = Math.min(now - lastTime, 0.04);
       lastTime = now;
-
-      const scene = getScene();
-
-      if (!state.isPaused && !sim.stopped) {
-        sim.time += dt;
+    
+      ui.drawSimulationCanvasBackground(p);
+    
+      let scene;
+    
+      const previous = ui.beginSimulationWorld(p, viewport);
+    
+      try {
+        scene = getScene();
+    
+        if (!state.isPaused && !sim.stopped) {
+          sim.time += dt;
+        }
+    
+        const impactTime = getImpactTime();
+        if (impactTime !== null && sim.time >= impactTime) {
+          sim.time = impactTime;
+          sim.stopped = true;
+          sim.impactTime = impactTime;
+        }
+    
+        drawOverlay();
+        drawScene(scene);
+      } finally {
+        ui.endSimulationWorld(p, previous);
       }
-
-      const impactTime = getImpactTime();
-      if (impactTime !== null && sim.time >= impactTime) {
-        sim.time = impactTime;
-        sim.stopped = true;
-        sim.impactTime = impactTime;
-      }
-
-      drawBackground();
-      drawOverlay();
-      drawScene(scene);
-      drawReadout(scene);
+    
+      updateHud(scene);
     };
 
     function getScene() {
@@ -527,61 +545,30 @@ window.PhysicsApp.simulations.runProjectileMotion = function runProjectileMotion
       p.pop();
     }
 
-    function drawReadout(scene) {
+    function updateHud(scene) {
+      if (!scene) return;
+    
       const impactTime = getImpactTime();
       const displayTime =
         sim.stopped && sim.impactTime !== null
           ? sim.impactTime
           : sim.time;
-
+    
       const velocity = getVelocityAtTime(displayTime);
       const pos = getPositionAtTime(displayTime, scene);
-
-      p.push();
-
-      const x = 18;
-      const y = 18;
-      const w = 232;
-      const h = 142;
-
-      p.noStroke();
-      p.fill(...colors.panel, 238);
-      p.rect(x, y, w, h, 16);
-
-      p.stroke(220, 226, 236);
-      p.noFill();
-      p.rect(x, y, w, h, 16);
-
-      p.noStroke();
-      p.fill(...colors.ink);
-      p.textAlign(p.LEFT, p.TOP);
-      p.textSize(13);
-      p.text("Projectile motion", x + 14, y + 12);
-
-      p.fill(...colors.muted);
-      p.textSize(12);
-      p.text(`v₀: ${sim.speed.toFixed(1)} m/s`, x + 14, y + 38);
-      p.text(`θ: ${sim.angleDeg.toFixed(0)}°`, x + 14, y + 58);
-      p.text(`h₀: ${sim.launchHeight.toFixed(1)} m`, x + 14, y + 78);
-      p.text(`t: ${displayTime.toFixed(2)} s`, x + 14, y + 98);
-
-      if (impactTime !== null) {
-        p.text(`time in air: ${impactTime.toFixed(2)} s`, x + 14, y + 118);
-      } else {
-        p.text("time in air: no impact", x + 14, y + 118);
-      }
-
-      p.fill(...colors.vx);
-      p.textAlign(p.RIGHT, p.TOP);
-      p.text(`vₓ ${velocity.vx.toFixed(1)}`, x + w - 14, y + 38);
-
-      p.fill(...colors.vy);
-      p.text(`vᵧ ${velocity.vy.toFixed(1)}`, x + w - 14, y + 58);
-
-      p.fill(...colors.muted);
-      p.text(`x ${pos.x.toFixed(0)} px`, x + w - 14, y + 78);
-
-      p.pop();
+    
+      ui.setSimulationHud(`
+        <strong>Projectile motion</strong>
+        <div class="hud-row"><span>v₀</span><span class="hud-value">${sim.speed.toFixed(1)} m/s</span></div>
+        <div class="hud-row"><span>θ</span><span class="hud-value">${sim.angleDeg.toFixed(0)}°</span></div>
+        <div class="hud-row"><span>h₀</span><span class="hud-value">${sim.launchHeight.toFixed(1)} m</span></div>
+        <div class="hud-row"><span>t</span><span class="hud-value">${displayTime.toFixed(2)} s</span></div>
+        <div class="hud-row"><span>time in air</span><span class="hud-value">${impactTime !== null ? `${impactTime.toFixed(2)} s` : "no impact"}</span></div>
+        <div class="hud-row"><span>vₓ</span><span class="hud-value">${velocity.vx.toFixed(1)} m/s</span></div>
+        <div class="hud-row"><span>vᵧ</span><span class="hud-value">${velocity.vy.toFixed(1)} m/s</span></div>
+        <div class="hud-row"><span>x</span><span class="hud-value">${pos.x.toFixed(0)} px</span></div>
+      `);
     }
+
   });
 };

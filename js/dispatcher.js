@@ -41,6 +41,8 @@ window.PhysicsApp.dispatcher = {
       simulations.runProjectileMotion(config);
     } else if (config.diagram_type === "spring_mass") {
       simulations.runSpringMass(config);
+    } else if (config.diagram_type === "lens") {
+      simulations.runLens(config);
     } else if (config.diagram_type === "circuit") {
       simulations.runCircuit(config);
     }

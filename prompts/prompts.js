@@ -9,6 +9,7 @@ Classify the uploaded image as exactly one of these simulation types:
 - projectile_motion
 - spring_mass
 - circuit
+- lens
 - unsupported
 
 Definitions:
@@ -67,6 +68,29 @@ Rules:
 - Estimate visual geometry when it is clear.
 - Pixel coordinates should be relative to the uploaded image.
 - Orientation must be either "horizontal", "vertical", or null.
+- Keep the JSON minimal.
+`.trim(),
+
+  lens: `
+You are a physics image analyzer. Extract only the visual and labeled information needed to configure a predefined thin-lens simulation.
+
+Return only valid JSON. Do not include markdown.
+
+Rules:
+- Do not generate code.
+- Do not invent hidden physics values.
+- Use null for physics values that are not visibly labeled.
+- Estimate visual geometry when it is clear.
+- Pixel coordinates should be relative to the uploaded image.
+- Determine lens.type as "convex", "concave", or null.
+- A convex lens is thicker in the middle and acts as a converging lens.
+- A concave lens is thinner in the middle and acts as a diverging lens.
+- lens.center_px should be the center of the lens on the principal axis.
+- lens.height_px should be the approximate visible height of the lens.
+- lens.focal_length_px should be the pixel distance from the lens center to a focal point if visible.
+- object.base_px should be the base of the object arrow on the principal axis.
+- object.height_px should be positive for an upright object above the axis.
+- focal_points.left_px and focal_points.right_px should be estimated if focal points are visible.
 - Keep the JSON minimal.
 `.trim()
 };

@@ -40,6 +40,7 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
 
     state.currentP5 = new p5((p) => {
         let originalImg = null;
+        let viewport = null;
 
         p.preload = () => {
             if (state.uploadedImageBase64) {
@@ -48,11 +49,22 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
         };
 
         p.setup = () => {
-            const canvas = p.createCanvas(ui.els.simulationContainer.clientWidth, 640);
-            canvas.parent(ui.els.simulationContainer);
-
-            canvas.mousePressed(() => {
-                handleMousePressed(p);
+            const created = ui.createSimulationCanvas(p, {
+                viewHeight: 640,
+                padX: 420,
+                padY: 240,
+                extraRight: 520,
+                extraBottom: 340
+            });
+        
+            viewport = created.viewport;
+        
+            ui.setSimulationClickHandler((point) => {
+                console.log("Circuit click point:", point);
+                
+                ui.withSimulationWorldSize(p, viewport, () => {
+                    handleMousePressed(p, point.x, point.y);
+                });
             });
         };
 
@@ -60,11 +72,23 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
             if (!state.isPaused) {
                 currentDotTime += 1 / 60;
             }
-
-            drawBackground(p);
-            drawOverlay(p, originalImg);
-            drawCircuit(p);
-            drawReadout(p);
+        
+            ui.drawSimulationCanvasBackground(p, {
+                background: [248, 250, 253],
+                grid: colors.grid,
+                spacing: 32
+            });
+        
+            const previous = ui.beginSimulationWorld(p, viewport);
+        
+            try {
+                drawOverlay(p, originalImg);
+                drawCircuit(p);
+            } finally {
+                ui.endSimulationWorld(p, previous);
+            }
+        
+            updateHud();
         };
     });
 
@@ -850,49 +874,35 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
         });
     }
 
-    function drawReadout(p) {
-        const validation = solution.validation;
-
-        p.push();
-
-        const x = 18;
-        const y = 18;
-        const w = 300;
-        const h = 132;
-
-        p.noStroke();
-        p.fill(...colors.panel, 240);
-        p.rect(x, y, w, h, 16);
-
-        p.stroke(220, 226, 236);
-        p.noFill();
-        p.rect(x, y, w, h, 16);
-
-        p.noStroke();
-        p.fill(...colors.ink);
-        p.textAlign(p.LEFT, p.TOP);
-        p.textSize(13);
-        p.text("Circuit mode", x + 14, y + 12);
-
-        p.fill(...colors.muted);
-        p.textSize(12);
-        p.text(`status: ${validation.status}`, x + 14, y + 38);
-        p.text(`components: ${circuit.components.length}`, x + 14, y + 58);
-        p.text(`nodes: ${circuit.nodes.length}`, x + 14, y + 78);
-        p.text(`branches: ${circuit.branches.length}`, x + 14, y + 98);
-
-        const message = solution.messages[0];
-
-        if (message) {
-            p.fill(validation.status === "invalid" ? colors.error[0] : colors.warning[0],
-                validation.status === "invalid" ? colors.error[1] : colors.warning[1],
-                validation.status === "invalid" ? colors.error[2] : colors.warning[2]);
-            p.textAlign(p.RIGHT, p.TOP);
-            p.textSize(11);
-            p.text(message.slice(0, 28), x + w - 14, y + 38);
-        }
-
-        p.pop();
+    function updateHud() {
+        const status = solution?.ok ? "solved" : "not solved";
+        const nodeCount = Array.isArray(circuit.nodes) ? circuit.nodes.length : 0;
+        const branchCount = Array.isArray(circuit.branches) ? circuit.branches.length : 0;
+        const componentCount = Array.isArray(circuit.components) ? circuit.components.length : 0;
+    
+        const messages = Array.isArray(solution?.messages)
+            ? solution.messages.slice(0, 2)
+            : [];
+    
+        const selected = getSelectedComponent();
+    
+        const selectedText = selected
+            ? `${selected.label || selected.id} (${selected.type})`
+            : "none";
+    
+        ui.setSimulationHud(`
+            <strong>Circuit</strong>
+            <div class="hud-row"><span>status</span><span class="hud-value">${status}</span></div>
+            <div class="hud-row"><span>components</span><span class="hud-value">${componentCount}</span></div>
+            <div class="hud-row"><span>nodes</span><span class="hud-value">${nodeCount}</span></div>
+            <div class="hud-row"><span>branches</span><span class="hud-value">${branchCount}</span></div>
+            <div class="hud-row"><span>selected</span><span class="hud-value">${selectedText}</span></div>
+            ${
+                messages.length
+                    ? `<div style="margin-top: 6px;">${messages.map((m) => `<div>${m}</div>`).join("")}</div>`
+                    : ""
+            }
+        `);
     }
 
     function drawArrow(p, start, end, label, color) {
@@ -924,8 +934,8 @@ window.PhysicsApp.simulations.runCircuit = function runCircuit(config) {
         p.pop();
     }
 
-    function handleMousePressed(p) {
-        const clicked = findClickedComponent(p.mouseX, p.mouseY);
+    function handleMousePressed(p, mouseX = p.mouseX, mouseY = p.mouseY) {
+        const clicked = findClickedComponent(mouseX, mouseY);
 
         if (!clicked) {
             selectedComponentId = null;
