@@ -46,27 +46,31 @@ Implemented:
 - Test JSON configurations for all supported modes
 - Simulation dispatcher
 - p5.js simulations for all supported modes
-- Circuit-specific two-step extraction pipeline
+- Circuit-specific multi-stage extraction pipeline
+- Formal circuit extraction schemas for components, connectivity, and graph critique
+- Circuit canonicalization from staged extraction output into a stable app representation
 - Circuit normalization, validation, and solving
-- Interactive sliders, toggles, overlays, vectors, readouts, and visual annotations
+- Solver preflight checks for missing sources, missing loads, missing ground, invalid voltage sources, disconnected subgraphs, and unsupported active elements
+- Improved singular-matrix messages with likely causes
+- Interactive sliders, toggles, overlays, vectors, readouts, visual annotations, and circuit debug overlays
 
 ## Important security note
 
-This project sends OpenAI API requests directly from the browser. That means the API key is exposed to the local page runtime. This is acceptable only for a private local demo. This version will not be available publicly.
+This project sends OpenAI API requests directly from the browser. That means the API key is exposed to the local page runtime. This is acceptable only for a private local demo. This version should not be made public without adding a backend or another secure key-handling approach.
 
 ## Requirements
 
 - A modern browser
-- Internet access OpenAI API
+- Internet access to the OpenAI API
 - An OpenAI API key
 
 No Node build system is required. The project is plain HTML, CSS, and JavaScript.
 
 ## Quick start
 
-Open the `index.html` file in a browser. 
+Open the `index.html` file in a browser.
 
-Some browsers restrict local file behavior. If that is the case: From the project root, start a local static server:
+Some browsers restrict local file behavior. If that is the case, start a local static server from the project root:
 
 ```bash
 python -m http.server 8000
@@ -89,7 +93,7 @@ You can also use a VS Code Live Server extension or another static server.
 5. Click **Classify + Extract JSON**.
 6. Review or edit the generated JSON contract.
 7. Click **Run Simulation**.
-8. Use sliders, toggles, pause/play, overlay, and vector controls to inspect the simulation.
+8. Use sliders, toggles, pause/play, overlay, vector controls, and debug controls to inspect the simulation.
 
 You can also click one of the built-in test buttons:
 
@@ -111,7 +115,9 @@ The current project structure is:
 ├── styles.css
 ├── js
 │   ├── api.js
+│   ├── circuitCanonicalizer.js
 │   ├── circuitDefaults.js
+│   ├── circuitSchema.js
 │   ├── circuitSolver.js
 │   ├── circuitValidator.js
 │   ├── dispatcher.js
@@ -143,13 +149,14 @@ Each file attaches one part of the system to `window.PhysicsApp`.
 
 This avoids a build step and makes the project easy to run as a static site. The tradeoff is that script loading order matters.
 
-The system has five main layers:
+The system has six main layers:
 
 1. User interface layer
 2. API and prompt layer
-3. JSON schema and normalization layer
-4. Dispatch and simulation layer
-5. Circuit graph, validation, and solver layer
+3. JSON schema layer
+4. Normalization and canonicalization layer
+5. Dispatch and simulation layer
+6. Circuit graph, validation, critique, and solver layer
 
 ## Runtime pipeline
 
@@ -178,6 +185,7 @@ The UI includes:
 - Overlay toggle
 - Vector/force toggle
 - Pause/play button
+- Circuit debug toggles for boxes, terminals, nodes, branches, and wire paths
 
 `styles.css` controls the responsive layout, panels, buttons, code editor area, simulation frame, and control rows.
 
@@ -216,14 +224,18 @@ It sends a request to the OpenAI Responses API with:
 - A requested JSON output format
 - `store: false`
 
-For non-circuit mechanics diagrams, the app uses strict JSON Schema outputs when a schema is supplied.
+For mechanics diagrams, the app uses strict JSON Schema outputs when a schema is supplied.
 
-For circuits, the app currently uses a two-stage extraction pipeline:
+For circuits, the app now uses a staged, schema-constrained extraction pipeline:
 
-1. Extract visible components and terminal locations.
-2. Extract connectivity, nodes, wires, and branches using the component extraction from step 1.
+1. Extract visible electrical components and their terminals.
+2. Extract connectivity, wires, nodes, branches, measurements, and ambiguities using the component extraction from step 1.
+3. Build a canonical circuit representation using `js/circuitCanonicalizer.js`.
+4. Normalize the canonical circuit through `js/normalizers.js` and `js/circuitDefaults.js`.
+5. Validate and attempt to solve the circuit.
+6. If graph validation, ambiguities, or solve failures are present, optionally run a graph critique step.
 
-The two outputs are then merged into one circuit JSON object and normalized.
+This staged structure makes the circuit pipeline more stable than a single monolithic prompt because visual component recognition and electrical graph inference are separated.
 
 ### 4. Prompt layer
 
@@ -265,7 +277,7 @@ Contains circuit-specific prompts for:
 - Connectivity extraction
 - Graph checking
 
-The circuit prompts separate visual symbol detection from graph extraction. This was added because circuit diagrams require both object localization and electrical connectivity. A single monolithic prompt tends to mix component boxes, wire paths, and node inference.
+The circuit prompts separate visual symbol detection from graph extraction. This was added because circuit diagrams require both object localization and electrical connectivity. A single monolithic prompt tends to mix component boxes, wire paths, node inference, and solver assumptions.
 
 The component extraction step asks for:
 
@@ -273,18 +285,29 @@ The component extraction step asks for:
 - Component types
 - Labels
 - Values if visible
-- Bounding boxes
-- Terminal points
+- Bounding boxes tightly around component symbols
+- Terminal points where components connect to wires
+- Terminal side information
 - Polarity for voltage sources
 - Switch state
+- Component confidence values
+- Ambiguities for unclear symbols, values, terminals, polarity, or switch state
+
+The component prompt also tells the model not to extract ordinary wires, junction dots, node labels, or text labels as components. Normal textbook junction dots are treated as node evidence, not as separate components.
 
 The connectivity step asks for:
 
 - Wires
+- Wire paths
+- Connected terminal ids
 - Nodes
 - Branches
-- Terminal-to-node mappings
+- Measurements
 - Ambiguities
+
+The connectivity step must use the exact component ids and terminal ids from the component extraction step. It should not rename components or terminals.
+
+The graph checking prompt is used after local validation and solving. It receives the local graph validation result, solver result, and canonical circuit JSON, then returns a structured critique with errors, warnings, and likely fixes.
 
 ## JSON contracts
 
@@ -399,45 +422,179 @@ Core fields:
 
 ### Circuit contract
 
-Core fields:
+Circuit mode uses a canonical app representation built from two schema-constrained model outputs:
+
+1. Component extraction
+2. Connectivity extraction
+
+The model does not directly produce the final canonical object. The canonicalizer builds it.
+
+Core canonical fields:
 
 ```json
 {
+  "schema_version": "circuit_v1",
   "diagram_type": "circuit",
   "circuit_kind": "dc_resistive",
   "image": {
     "width_px": 800,
     "height_px": 500
   },
+  "coordinate_system": {
+    "origin": "top_left",
+    "x_axis": "right",
+    "y_axis": "down",
+    "units": "px"
+  },
   "components": [],
-  "wires": [],
   "nodes": [],
   "branches": [],
+  "wires": [],
   "measurements": [],
-  "ambiguities": [],
   "defaults": {
     "resistance_ohm": 100,
     "bulb_resistance_ohm": 50,
     "voltage_V": 9,
     "current_A": 0.1
   },
+  "ambiguities": [],
   "validity": {
     "status": "unchecked",
     "can_simulate": false,
     "messages": []
-  }
+  },
+  "extraction_debug": null
 }
 ```
 
-The circuit contract is more complex because it separates:
+The circuit contract separates:
 
 - Components: physical electrical symbols
 - Terminals: connection points on components
-- Wires: visual paths
+- Wires: visual wire paths
 - Nodes: electrically equivalent connection groups
 - Branches: graph edges associated with components
+- Measurements: extracted labels or values associated with components or branches
+- Ambiguities: uncertain extraction decisions
+- Extraction debug: intermediate component extraction, connectivity extraction, validation results, solver validation, and graph critique
 
 This lets the renderer draw the original circuit layout while the solver operates on the electrical graph.
+
+## Circuit extraction and canonicalization
+
+Circuit handling is the most developed part of the current architecture.
+
+### Stage 1: component extraction
+
+The first circuit API call extracts only visible physical components. It should not solve the circuit and should not infer the graph.
+
+Expected output includes:
+
+- `diagram_type`
+- `circuit_kind`
+- `image`
+- `components`
+- `ambiguities`
+
+Each component includes:
+
+- `id`
+- `type`
+- `label`
+- `value`
+- `state`
+- `enabled`
+- `polarity`
+- `bbox_px`
+- `terminals`
+- `orientation`
+- `confidence`
+
+Each terminal includes:
+
+- `id`
+- `point_px`
+- `side`
+- `confidence`
+
+This stage is responsible for tight component bounding boxes and correct terminal placement.
+
+### Stage 2: connectivity extraction
+
+The second circuit API call receives the component extraction from stage 1. It then extracts the electrical graph.
+
+Expected output includes:
+
+- `diagram_type`
+- `circuit_kind`
+- `image`
+- `wires`
+- `nodes`
+- `branches`
+- `measurements`
+- `ambiguities`
+
+Each branch includes:
+
+- `id`
+- `component_id`
+- `from_terminal`
+- `to_terminal`
+- `from_node`
+- `to_node`
+- `role`
+- `confidence`
+
+This stage is responsible for deciding which terminals belong to the same node and which component branches connect which nodes.
+
+### Stage 3: canonicalization
+
+`js/circuitCanonicalizer.js` merges component extraction and connectivity extraction into a canonical `circuit_v1` object.
+
+It handles:
+
+- Stable component ids
+- Stable terminal ids
+- Stable node ids
+- Mapping raw terminal ids into canonical terminal ids
+- Mapping raw component ids into canonical component ids
+- Mapping raw node ids into canonical node ids
+- Normalizing component values, states, polarity, bounding boxes, terminals, orientation, and confidence
+- Normalizing nodes, wires, branches, measurements, and ambiguities
+- Adding a coordinate system
+- Preserving intermediate extraction outputs in `extraction_debug`
+- Removing non-solving wire junctions
+- Ensuring a ground/reference node exists when possible
+
+This canonical layer is important because model output can vary, but the renderer, validator, and solver need stable field names and stable relationships.
+
+### Stage 4: normalization
+
+`js/normalizers.js` detects canonical circuit objects by checking:
+
+```js
+schema_version === "circuit_v1"
+```
+
+For canonical circuits, graph repair is reduced because the canonicalizer has already built the representation. For older or non-canonical circuit objects, `js/circuitDefaults.js` can still apply more repair logic for backward compatibility.
+
+## Circuit schemas
+
+`js/circuitSchema.js` defines circuit-specific schemas for three structured outputs:
+
+1. `componentExtraction`
+2. `connectivityExtraction`
+3. `graphCritique`
+
+It also documents the canonical object:
+
+```js
+schema_version: "circuit_v1"
+```
+
+The API uses the component and connectivity schemas during circuit extraction. The graph critique schema is used when the app asks the model to review a problematic canonical graph.
+
+This is a change from the earlier version of the project. Circuits are no longer just loosely parsed JSON. The current pipeline uses formal schemas for the two model-output stages, then uses rule-based JavaScript to construct the canonical simulation object.
 
 ## Normalization and validation
 
@@ -453,6 +610,7 @@ It handles:
 - Alternate field names
 - Ramp direction normalization
 - Spring orientation normalization
+- Circuit normalization through `circuitDefaults`
 - Unsupported diagram handling
 - Warning generation when fields were marked missing
 
@@ -475,6 +633,7 @@ It handles:
 - Ground node selection
 - Branch creation for simple components when nodes already exist
 - Loose node creation for branches that reference missing nodes
+- Backward compatibility for non-canonical circuit JSON
 
 This file is important because vision-language extraction often returns partial but usable structure. The normalizer makes the downstream solver and renderer more robust.
 
@@ -487,16 +646,22 @@ It checks for:
 - Missing components
 - Missing nodes
 - Missing branches
+- Duplicate component, node, branch, wire, or terminal ids
+- Unsupported component types
 - Components with too few terminals
+- Voltage source polarity references
 - Branches that reference missing components
 - Branches that reference missing nodes
+- Branch terminal references that belong to the wrong component
+- Branch terminal references whose node membership disagrees with the branch
 - Terminals assigned to more than one node
 - Terminals not assigned to any node
+- Wires that reference missing terminals or nodes
 - Missing ground nodes
-- Missing enabled sources
-- Open switches
+- Multiple ground nodes
 - Extraction ambiguities
-- Voltage sources shorted across the same node
+- Solvable two-terminal components with no branch
+- Solvable two-terminal components with more than one branch
 
 It returns:
 
@@ -509,7 +674,28 @@ It returns:
 }
 ```
 
-Warnings do not necessarily stop rendering. Errors can prevent simulation.
+Warnings do not necessarily stop rendering. Errors can prevent solving.
+
+### Solver readiness checks
+
+`js/circuitSolver.js` adds a second validation layer before solving. It checks solve-readiness after graph validation.
+
+It checks for:
+
+- At least one branch
+- At least one active branch
+- At least one active voltage or current source
+- At least one passive branch
+- Exactly one ground/reference node
+- At least two nodes
+- Unknown components in the active solve graph
+- Voltage source branches connected across the same node
+- Multiple disconnected active subgraphs
+- Whether an active source is connected to the active node graph
+- Potential missing return paths from source positive to source negative
+- Low-resistance approximations for closed switches and ammeters
+
+The solver combines graph validation and solver validation into one result.
 
 ## Simulation dispatch
 
@@ -702,6 +888,7 @@ Main features:
 - Branch current, voltage, and power labels
 - Circuit status readout
 - Image overlay option
+- Debug overlays for component boxes, terminals, nodes, branches, and wire paths
 
 Circuit mode is built around two representations:
 
@@ -709,6 +896,8 @@ Circuit mode is built around two representations:
 2. Electrical graph: nodes and branches.
 
 The renderer uses the visual representation. The solver uses the graph representation.
+
+The renderer also keeps the JSON textarea synchronized with component edits. For example, if the user selects a resistor and changes its resistance slider, the circuit is recomputed and the edited JSON is written back to the textarea.
 
 ## Circuit solver algorithm
 
@@ -732,22 +921,29 @@ Ignored or non-solving elements include:
 - Voltmeters, treated as no-current branches
 - Unknown components
 - Wire junction marker components
+- Open switches
+- Disabled voltage sources
+- Disabled current sources
 
 The solver workflow is:
 
-1. Validate the circuit.
-2. Select active branches.
-3. Select a ground node.
-4. Index all non-ground nodes.
-5. Identify independent voltage source branches.
-6. Build a linear system.
-7. Stamp resistors as conductances.
-8. Stamp current sources into the right-hand side vector.
-9. Stamp voltage sources with additional current unknowns.
-10. Add a tiny conductance to ground for numerical stability.
-11. Solve the matrix using Gaussian elimination.
-12. Compute node voltages.
-13. Compute branch currents, voltages, power, and bulb brightness.
+1. Run graph validation.
+2. Run solver-readiness validation.
+3. Combine graph and solver validation.
+4. Stop early if the circuit cannot be simulated.
+5. Select active branches.
+6. Select a ground node.
+7. Index all non-ground nodes.
+8. Identify independent voltage source branches.
+9. Build a linear system.
+10. Stamp resistors, bulbs, switches, and ammeters as conductances.
+11. Stamp current sources into the right-hand side vector.
+12. Stamp voltage sources with additional current unknowns.
+13. Add a tiny conductance to ground for numerical stability.
+14. Solve the matrix using Gaussian elimination.
+15. Compute node voltages.
+16. Compute branch currents, voltages, power, and bulb brightness.
+17. If solving fails, return likely causes such as floating subcircuits, voltage-source loops, missing return paths, or underconstrained graphs.
 
 For a resistor-like branch:
 
@@ -773,6 +969,7 @@ The model is used for:
 - Parameter extraction
 - Circuit component extraction
 - Circuit connectivity extraction
+- Optional graph critique for problematic circuit graphs
 
 The model is not trained or fine-tuned in this project.
 
@@ -780,7 +977,15 @@ The model is not trained or fine-tuned in this project.
 
 The mechanics diagram modes use JSON Schema-constrained outputs. The goal is to make the output machine-readable and reduce post-processing failures.
 
-The circuit pipeline currently uses flexible JSON output rather than a strict schema because circuit representations involve complex, evolving graph structures (nodes, branches, and connectivity). Instead of enforcing structure at generation time, the system relies on rule-based normalization and validation to repair and complete the graph. A future version could try to introduce a formal schema once the representation stabilizes.
+The current circuit pipeline also uses formal structured output schemas, but it does so in stages rather than asking the model to directly produce the final simulation object.
+
+Circuit structured outputs:
+
+1. `componentExtraction`: visible circuit components and terminals
+2. `connectivityExtraction`: wires, nodes, branches, measurements, and ambiguities
+3. `graphCritique`: optional structured critique of graph and solver problems
+
+The final canonical circuit representation is built locally by `js/circuitCanonicalizer.js`. This keeps the model responsible for interpretation while keeping the browser responsible for stable representation, validation, and simulation.
 
 ### Rule-based post-processing
 
@@ -789,7 +994,9 @@ The app uses rule-based JavaScript code to:
 - Normalize raw model output
 - Apply safe defaults
 - Repair missing but inferable fields
+- Canonicalize circuit ids and graph references
 - Validate structure
+- Check solver readiness
 - Map diagram types to simulation templates
 - Prevent unsupported diagrams from being run as valid simulations
 
@@ -811,6 +1018,7 @@ The simulations use p5.js drawing primitives:
 - Dotted trails
 - Overlays
 - Component-specific drawing functions
+- Debug overlays
 - Continuous p5 draw loops
 
 The simulations are educational visualizations rather than high-fidelity numerical solvers.
@@ -841,7 +1049,11 @@ The physics behavior is implemented in deterministic JavaScript, not generated b
 
 ### Validation is explicit
 
-Circuit graphs are checked for missing references, missing terminals, ambiguous extraction, and solve-readiness.
+Circuit graphs are checked for missing references, missing terminals, invalid branch references, ambiguous extraction, disconnected active subgraphs, missing active sources, missing passive loads, missing ground, invalid voltage-source branches, and solve-readiness.
+
+### Circuit extraction is staged
+
+Circuit interpretation is separated into component extraction, connectivity extraction, canonicalization, validation, solving, and optional critique. This makes errors easier to inspect and repair.
 
 ## File-by-file explanation
 
@@ -850,6 +1062,31 @@ Circuit graphs are checked for missing references, missing terminals, ambiguous 
 #### `index.html`
 
 Defines the app structure and loads all scripts. The order matters because each script attaches to the global `window.PhysicsApp` object.
+
+Current script order:
+
+```text
+prompts/prompts.js
+prompts/circuitPrompts.js
+js/state.js
+js/testConfigs.js
+js/utils.js
+js/schemas.js
+js/circuitSchema.js
+js/circuitCanonicalizer.js
+js/ui.js
+js/normalizers.js
+js/api.js
+simulations/incline.js
+simulations/projectile.js
+simulations/spring.js
+js/circuitDefaults.js
+js/circuitValidator.js
+js/circuitSolver.js
+simulations/circuit.js
+js/dispatcher.js
+app.js
+```
 
 #### `app.js`
 
@@ -922,13 +1159,54 @@ Defines JSON schemas for:
 
 These schemas are passed to the API layer for structured model output.
 
+#### `circuitSchema.js`
+
+Defines circuit-specific structured output schemas for:
+
+- Component extraction
+- Connectivity extraction
+- Graph critique
+
+It also documents the canonical `circuit_v1` representation. The model does not directly produce the final canonical representation. The canonicalizer builds it locally.
+
+#### `circuitCanonicalizer.js`
+
+Builds the canonical circuit representation from the two staged circuit extraction outputs.
+
+It normalizes:
+
+- Component ids
+- Terminal ids
+- Node ids
+- Branch references
+- Wire references
+- Values
+- Polarity
+- States
+- Orientations
+- Measurements
+- Ambiguities
+- Extraction debug information
+
+It also removes non-solving wire junctions and ensures a usable ground node when possible.
+
 #### `normalizers.js`
 
 Turns raw extracted JSON into simulation-ready configs and validates top-level diagram types.
 
+For circuits, it passes the object through `circuitDefaults.applyCircuitDefaults(...)`. Canonical circuits use reduced repair behavior because the canonicalizer has already built the graph.
+
 #### `api.js`
 
 Calls the OpenAI API and implements the classify/extract pipeline.
+
+For circuits, it implements:
+
+- `extractCircuitComponents()`
+- `extractCircuitConnectivity(componentExtraction)`
+- `mergeCircuitExtraction(componentExtraction, connectivityExtraction)`
+- `extractCircuit()`
+- `maybeCritiqueCircuit(circuitConfig)`
 
 #### `dispatcher.js`
 
@@ -940,15 +1218,15 @@ Contains built-in example JSON configs for all supported simulation modes.
 
 #### `circuitDefaults.js`
 
-Normalizes and repairs circuit configs.
+Normalizes and repairs circuit configs, especially older or non-canonical circuit JSON.
 
 #### `circuitValidator.js`
 
-Checks circuit graph structure and solve-readiness.
+Checks circuit graph structure.
 
 #### `circuitSolver.js`
 
-Solves DC resistive circuits using a simple MNA-style linear system.
+Solves DC resistive circuits using a simple MNA-style linear system and performs solver-readiness checks before solving.
 
 ### `prompts/`
 
@@ -958,7 +1236,7 @@ Contains the general classification and mechanics extraction prompts.
 
 #### `circuitPrompts.js`
 
-Contains circuit-specific component and connectivity extraction prompts.
+Contains circuit-specific component extraction, connectivity extraction, and graph-checking prompts.
 
 ### `simulations/`
 
@@ -978,6 +1256,18 @@ p5.js spring-mass simulation.
 
 p5.js circuit renderer and interactive circuit editor.
 
+It handles:
+
+- Component drawing
+- Wire drawing
+- Current dots
+- Current arrows
+- Component selection
+- Sliders and toggles
+- Bulb brightness
+- Circuit readout
+- Debug overlays
+
 ## Known limitations
 
 ### API key exposure
@@ -986,15 +1276,23 @@ The current project is local-only and sends API calls directly from browser Java
 
 ### Model output can be wrong
 
-The model can misclassify diagrams, return loose bounding boxes, miss labels, or infer incorrect connections.
+The model can misclassify diagrams, return loose bounding boxes, miss labels, infer incorrect connections, or assign terminals to the wrong nodes.
 
-### Circuit extraction is fragile
+### Circuit extraction is still fragile
 
-Circuit graphs require both visual recognition and connectivity reasoning. The two-stage pipeline helps, but extracted bounding boxes, terminals, and nodes may still require manual correction.
+Circuit graphs require both visual recognition and connectivity reasoning. The staged schema pipeline helps, but extracted bounding boxes, terminals, wires, and nodes may still require manual correction.
+
+### Circuit critique is advisory
+
+The graph critique step can help explain likely issues, but local validation and the local solver remain the source of truth for whether a circuit can run.
 
 ### Circuit solver scope is limited
 
 The solver supports DC resistive circuits. It does not model capacitors, inductors, transient behavior, AC analysis, diode behavior, transistor behavior, or non-linear bulbs.
+
+### Ideal components are approximated
+
+Closed switches and ammeters are modeled as very small resistances. This is acceptable for a classroom visualization, but it is not a full circuit simulator.
 
 ### Pixel geometry is approximate
 
@@ -1007,3 +1305,5 @@ The local static architecture is useful for a short demo, but it is not appropri
 ## Project contribution
 
 The main contribution is a working prototype for constrained diagram-to-simulation conversion. It shows how a vision-language model can be used as an interpreter without handing over control of the simulation code or physics model.
+
+The updated circuit pipeline adds a more formal intermediate representation. Circuits are now handled through schema-constrained extraction, canonicalization, graph validation, solver preflight checks, and optional critique. This makes the circuit mode more inspectable, more stable, and easier to debug than the earlier single-pass JSON approach.
