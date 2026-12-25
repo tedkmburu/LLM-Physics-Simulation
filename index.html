@@ -1,152 +1,496 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Physics Simulation Builder</title>
-  <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js"></script>
-</head>
-
-<body>
-  <main class="app-shell">
-    <header class="topbar">
-      <div>
-        <div class="eyebrow">Local browser demo</div>
-        <h1>AI Physics Simulation Builder</h1>
-        <p>Upload a physics diagram, extract a small JSON config, then run a predefined p5.js simulation.</p>
-      </div>
-      <div class="status-card">
-        <span class="status-dot" id="statusDot"></span>
-        <span id="statusText">Ready</span>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vector Lab · Physics simulator</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a href="#lab" class="brand"
+          ><svg width="35" height="35" viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="9" fill="#295de8" />
+            <path
+              stroke="white"
+              stroke-width="2.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M5 19h6l4-11 6 20 4-11h6"
+            /></svg
+          ><span>Vector Lab<small>created by: Ted Mburu</small></span></a
+        >
+        <nav>
+          <a href="#lab" data-icon="lab">Workspace</a
+          ><a href="#history" data-icon="history">History</a>
+        </nav>
+        <button id="browse" aria-label="Simulation library" data-icon="library">
+          Simulation library
+        </button>
       </div>
     </header>
+    <main class="wrap">
+      <div id="lab" class="starting">
+        <div class="workbench">
+          <aside>
+            <section class="source">
+              <input
+                type="file"
+                id="file"
+                accept="image/jpeg,image/png,image/webp"
+                hidden
+              />
+              <button id="drop">
+                <span id="empty">
+                  <svg
+                    class="sketch"
+                    aria-hidden="true"
+                    viewBox="0 0 202 85"
+                    fill="none"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <g
+                      transform="rotate(-6 82 43)"
+                      stroke="#244976"
+                      stroke-width="1.9"
+                    >
+                      <path
+                        fill="white"
+                        stroke="#b8ccea"
+                        d="M33 10 L137 9 L139 76 L32 75Z"
+                      />
+                      <path
+                        stroke="#d7e5f8"
+                        stroke-width="1"
+                        d="M34 23h102M34 34h102M34 45h102M34 56h102M34 67h102"
+                      />
+                      <path
+                        d="M43 64Q87 66 128 64L47 25 46 65 M43 26Q94 47 126 65 M72 37l8-17 20 10-9 17z M101 64q1-9 4-10"
+                      />
+                      <path
+                        stroke="#e46729"
+                        d="M105 32l17 8m-8 1 8-1-4-6 M82 40l-2 19m-4-6 4 6 4-5"
+                      />
+                    </g>
+                    <g
+                      transform="rotate(34 150 44)"
+                      stroke="#18376a"
+                      stroke-width="1.6"
+                    >
+                      <path fill="#ffba46" d="M144 13h12v52l-6 12-6-12z" />
+                      <path fill="#fff7e9" d="M144 65h12l-6 12z" />
+                      <path fill="#fa876a" d="M144 20v-9q6-5 12 0v9z" />
+                      <path d="M150 21v43M148 73h4" />
+                    </g>
+                    <path
+                      stroke="#4575df"
+                      stroke-width="2"
+                      d="M17 23l-6-5m7 17-10-1m19-21-2-8M172 50l10-3m-10 12 8 5"
+                    />
+                  </svg>
+                  <strong>Upload a hand-drawn sketch</strong>
+                  <small
+                    >Take a photo of your drawing, then<br />drop it here, paste
+                    it or <b>browse files</b>.</small
+                  ></span
+                >
+                <img hidden id="preview" alt="Uploaded sketch" /><span
+                  hidden
+                  id="replace"
+                  >Replace image</span
+                >
+              </button>
+              <input
+                id="cameraFile"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+              />
+              <button id="camera" class="link" data-icon="camera">
+                Take a photo
+              </button>
+              <div id="message" role="status"></div>
 
-    <section class="workspace">
-      <aside class="panel input-panel">
-        <div class="panel-header">
-          <h2>1. Image and extraction</h2>
-          <span class="hint">LLM returns JSON only</span>
+              <button id="run" class="primary" data-icon="play" disabled>
+                Run simulation
+              </button>
+            </section>
+            <section class="guideNotes">
+              <h2>For a clearer reading</h2>
+              <ul>
+                <li>Show one experiment per photo.</li>
+                <li>Label values and units you know, like 2 kg or 30°.</li>
+                <li>
+                  Leave unknowns blank. You can adjust the suggested values
+                  afterward.
+                </li>
+              </ul>
+            </section>
+            <section class="panel settings">
+              <div class="row">
+                <h2 id="settingsTitle">Parameters</h2>
+                <button class="link" id="restore" data-icon="reset">
+                  Reset values
+                </button>
+              </div>
+              <div id="note"></div>
+              <div id="inspector" hidden>
+                <div id="parts"></div>
+                <div class="row">
+                  <h3 id="partTitle"></h3>
+                  <button id="togglePart" class="link"></button>
+                </div>
+                <div id="branchStats"></div>
+              </div>
+              <div id="params"></div>
+              <div id="configuration" hidden>
+                <div class="row">
+                  <strong>Connection</strong
+                  ><select id="connection" aria-label="Connection">
+                    <option value="0">Series</option>
+                    <option value="1">Parallel</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <strong>Loads</strong
+                  ><select id="loads" aria-label="Number of loads">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                  </select>
+                </div>
+              </div>
+              <details id="advanced" hidden>
+                <summary>Circuit display</summary>
+                <div id="debug">
+                  <label
+                    ><input type="checkbox" id="electrons" />Electron
+                    flow</label
+                  ><label><input type="checkbox" id="nodes" />Nodes</label
+                  ><label><input type="checkbox" id="boxes" />Boxes</label
+                  ><label
+                    ><input type="checkbox" id="terminals" />Terminals</label
+                  ><label><input type="checkbox" id="branches" />Branches</label
+                  ><label><input type="checkbox" id="paths" />Wire paths</label>
+                </div>
+                <div id="table"></div>
+              </details>
+              <label id="overlayControl" hidden
+                ><input type="checkbox" id="compare" /> Overlay source
+                image</label
+              >
+              <div class="formula" id="formula"></div>
+              <details id="jsonPanel">
+                <summary>Review / edit JSON</summary>
+                <textarea
+                  id="json"
+                  spellcheck="false"
+                  aria-label="Configuration JSON"
+                ></textarea
+                ><button id="apply" class="primary">
+                  Apply &amp; save new run
+                </button>
+                <p role="alert" id="jsonError"></p>
+              </details>
+            </section>
+          </aside>
+          <section class="welcome" aria-labelledby="welcomeTitle">
+            <div class="intro">
+              <svg
+                class="journey"
+                viewBox="0 0 540 184"
+                aria-hidden="true"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                fill="none"
+              >
+                <g transform="rotate(-6 132 94)">
+                  <rect
+                    x="40"
+                    y="15"
+                    width="186"
+                    height="157"
+                    rx="7"
+                    fill="#dae4f4"
+                  />
+                  <rect
+                    x="37"
+                    y="10"
+                    width="186"
+                    height="157"
+                    rx="7"
+                    fill="white"
+                    stroke="#bed0e4"
+                  />
+                  <path
+                    d="M38 31H222M38 51H222M38 71H222M38 91H222M38 111H222M38 131H222M38 151H222"
+                    stroke="#e4ecf6"
+                  />
+                  <path d="M55 12V164" stroke="#ffcfbb" />
+                  <g stroke="#284467" stroke-width="2.1">
+                    <path
+                      d="M81 43Q126 41 152 43 M84 40Q124 41 148 40 M111 43L169 122 170 121 111 43M163 119Q174 110 181 123T167 135Q154 132 163 119Z"
+                    />
+                    <path
+                      d="M112 48L108 144M78 135Q132 155 178 120"
+                      stroke-dasharray="4 6"
+                      stroke-width="1.5"
+                    />
+                    <path
+                      d="M111 72Q118 72 126 64M102 38l5-8m4 9 7-10m4 10 8-10"
+                    />
+                    <path d="M170 137l-2 20m-6-7 6 7 6-6" stroke="#ed7b35" />
+                  </g>
+                  <text
+                    x="150"
+                    y="77"
+                    font-size="16"
+                    fill="#2d5481"
+                    font-family="cursive"
+                  >
+                    2 m
+                  </text>
+                  <text
+                    x="113"
+                    y="94"
+                    font-size="14"
+                    fill="#2d5481"
+                    font-family="cursive"
+                  >
+                    35°
+                  </text>
+                </g>
+                <path
+                  stroke="#285ce1"
+                  stroke-width="2.8"
+                  d="M252 92h41m-10-10 10 10-10 10"
+                />
+                <path
+                  stroke="#496987"
+                  stroke-width="3"
+                  d="M358 30h82M399 32l72 97"
+                />
+                <path
+                  stroke="#9db5d0"
+                  stroke-dasharray="4 6"
+                  stroke-width="1.5"
+                  d="M399 34v121"
+                />
+                <path
+                  stroke="#008376"
+                  stroke-dasharray="4 5"
+                  stroke-width="2"
+                  d="M327 129Q399 179 471 129"
+                />
+                <path
+                  d="M399 32L425 67Q411 76 399 75Z"
+                  stroke="#285ce1"
+                  fill="#dfebff"
+                />
+                <circle cx="399" cy="31" r="6" fill="#285ce1" />
+                <circle
+                  cx="471"
+                  cy="129"
+                  r="16"
+                  fill="#e26924"
+                  stroke="white"
+                  stroke-width="3"
+                />
+                <circle
+                  cx="471"
+                  cy="129"
+                  r="23"
+                  stroke="#285ce1"
+                  stroke-width="1.6"
+                  stroke-dasharray="4 4"
+                />
+                <path
+                  d="M483 138l4 27 7-8 10-2z"
+                  fill="#183656"
+                  stroke="white"
+                  stroke-width="2"
+                />
+              </svg>
+              <h1 id="welcomeTitle">Turn a sketch into a simulation</h1>
+              <p id="welcomeText">
+                Draw a physics setup on paper. Upload a photo and choose
+                <strong>Run simulation</strong>. Then drag the objects to see
+                what changes.
+              </p>
+              <button class="primary" id="startExample" data-icon="play">
+                Try the pendulum
+              </button>
+            </div>
+          </section>
+          <section class="panel viewer">
+            <div class="row title">
+              <h1 id="title"></h1>
+              <span id="badge">Example</span>
+              <div class="push"></div>
+              <button class="link" id="newSketch">New sketch</button>
+              <span id="flowState" hidden></span>
+              <button
+                class="icon"
+                id="save"
+                data-icon="save"
+                title="Save a copy to history"
+                aria-label="Save a copy to history"
+              ></button>
+              <button
+                class="icon"
+                id="expand"
+                data-icon="expand"
+                title="Full screen"
+                aria-label="Full screen"
+              ></button>
+            </div>
+            <div class="screen">
+              <img id="overlay" hidden alt="" /><canvas
+                width="1720"
+                height="760"
+                id="canvas"
+                aria-label="Simulation diagram"
+              ></canvas>
+              <div class="legend" id="legend"></div>
+              <output id="dragReadout" hidden></output>
+            </div>
+            <div class="transport row">
+              <button class="round" id="play" aria-label="Play"></button
+              ><button
+                class="icon"
+                id="reset"
+                data-icon="reset"
+                title="Restart"
+                aria-label="Restart"
+              ></button>
+              <span id="flowLabel" hidden>Current flow</span
+              ><span id="time"></span
+              ><input
+                type="range"
+                min="0"
+                max="10000"
+                value="0"
+                id="seek"
+                aria-label="Simulation time"
+              />
+              <select aria-label="Playback speed" id="rate">
+                <option value=".1">0.1×</option>
+                <option value=".25">0.25×</option>
+                <option value=".5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+              </select>
+              <div id="flowTools" hidden>
+                <label><input type="checkbox" id="dots" checked />Dots</label>
+                <label
+                  ><input type="checkbox" id="arrows" checked />Arrows</label
+                >
+                <label
+                  ><input type="checkbox" id="labels" checked />Labels</label
+                >
+              </div>
+              <label id="vectorLabel"
+                ><input type="checkbox" id="vectors" checked />Vectors</label
+              >
+            </div>
+            <div id="metrics"></div>
+            <div id="tip" hidden>
+              Click a switch to flip it. Select any component to adjust it.
+            </div>
+          </section>
         </div>
-
-        <label class="file-drop" for="imageInput">
-          <input type="file" id="imageInput" accept="image/*" />
-          <span class="file-drop-title">Upload diagram</span>
-          <span class="file-drop-subtitle">PNG, JPG, or screenshot</span>
-        </label>
-
-        <div class="preview-wrap">
-          <img id="previewImage" alt="Uploaded physics diagram preview" />
-          <div id="previewEmpty" class="preview-empty">No image uploaded</div>
+        <section class="examples">
+          <div class="row">
+            <h2>Explore simulations</h2>
+            <button class="link" id="browseMore">Browse all ↗</button>
+          </div>
+          <div class="tiles" id="quick"></div>
+        </section>
+      </div>
+      <section hidden id="history">
+        <div class="row">
+          <h1>Run history</h1>
+          <a href="#lab" class="link">Back to simulator</a>
         </div>
-
-        <div class="api-grid">
-          <label>
-            <span>API key</span>
-            <input id="apiKeyInput" type="password" placeholder="sk-..." autocomplete="off" />
-          </label>
-          <label>
-            <span>Model</span>
-            <input id="modelInput" type="text" value="gpt-5.4-mini" />
-          </label>
+        <p>
+          Select a run to compare the sketch and simulation. Copy its code to
+          report a problem. History stays on this computer.
+        </p>
+        <div class="filter historyTools">
+          <input
+            id="findRun"
+            type="search"
+            placeholder="Search by code, simulation or notes"
+            aria-label="Search run history"
+          />
+          <select id="runFilter" aria-label="Filter runs">
+            <option value="">All runs</option>
+            <option>Sketch</option>
+            <option>Failed</option>
+            <option>Completed</option>
+            <option>Correction</option>
+            <option>Example</option>
+            <option>Edit</option>
+            <option>Bookmark</option>
+            <option>Legacy</option>
+          </select>
         </div>
-
-        <div class="button-grid">
-          <button id="extractJsonBtn" class="primary">Classify + Extract JSON</button>
-          <button id="classifyOnlyBtn">Classify only</button>
-          <button id="runSimulationBtn" class="primary secondary-primary">Run Simulation</button>
-          <button id="resetBtn">Reset</button>
-        </div>
-
-        <div class="button-grid test-grid">
-          <button id="loadInclineBtn">Test incline</button>
-          <button id="loadProjectileBtn">Test projectile</button>
-          <button id="loadSpringBtn">Test spring</button>
-          <button id="loadCircuitBtn">Test circuit</button>
-          <button id="loadLensBtn">Test lens</button>
-        </div>
-
-        <div id="messageBox" class="message-box" aria-live="polite"></div>
-      </aside>
-
-      <section class="panel json-panel">
-        <div class="panel-header">
-          <h2>2. JSON contract</h2>
-          <span class="hint">Editable before running</span>
-        </div>
-        <textarea id="jsonTextarea" spellcheck="false"></textarea>
+        <div id="records"></div>
       </section>
-
-      <section class="panel simulation-panel">
-        <div class="panel-header">
-          <h2>3. Simulation</h2>
-          <span id="activeSimulationLabel" class="hint">No simulation loaded</span>
-        </div>
-
-        <div class="sim-toolbar">
-          <button id="playPauseBtn">Pause</button>
-          <label class="check-row">
-            <input type="checkbox" id="showOverlayCheckbox" />
-            <span>Image overlay</span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="showVectorsCheckbox" checked />
-            <span>Vectors / forces</span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="debugComponentBoxesCheckbox" />
-            <span>Boxes</span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="debugTerminalsCheckbox" />
-            <span>Terminals</span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="debugNodesCheckbox" />
-            <span>Nodes</span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="debugBranchesCheckbox" />
-            <span>Branches</span>
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="debugWirePathsCheckbox" />
-            <span>Wire paths</span>
-          </label>
-        </div>
-
-        <div id="controlsContainer" class="controls"></div>
-        <div id="simulationContainer" class="simulation-container"></div>
-      </section>
-    </section>
-  </main>
-
-  <script src="prompts/prompts.js"></script>
-  <script src="prompts/circuitPrompts.js"></script>
-
-  <script src="js/state.js"></script>
-  <script src="js/testConfigs.js"></script>
-  <script src="js/utils.js"></script>
-  <script src="js/schemas.js"></script>
-  <script src="js/circuitSchema.js"></script>
-  <script src="js/circuitCanonicalizer.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/normalizers.js"></script>
-  <script src="js/api.js"></script>
-  <script src="simulations/incline.js"></script>
-  <script src="simulations/projectile.js"></script>
-  <script src="simulations/spring.js"></script>
-  <script src="simulations/lens.js"></script>
-
-  <script src="js/circuitDefaults.js"></script>
-  <script src="js/circuitValidator.js"></script>
-  <script src="js/circuitSolver.js"></script>
-
-  <script src="simulations/circuit.js"></script>
-
-  <script src="js/dispatcher.js"></script>
-  <script src="app.js"></script>
-</body>
-
+    </main>
+    <dialog id="runDetail" aria-labelledby="runHeading">
+      <div class="row">
+        <h2 id="runHeading"></h2>
+        <button
+          id="closeRun"
+          class="icon"
+          aria-label="Close details"
+          data-icon="close"
+        ></button>
+      </div>
+      <div id="runBody"></div>
+    </dialog>
+    <dialog id="library">
+      <div class="row">
+        <h2>Simulation library</h2>
+        <button
+          id="close"
+          aria-label="Close"
+          class="icon"
+          data-icon="close"
+        ></button>
+      </div>
+      <div class="filter">
+        <input
+          type="search"
+          id="search"
+          placeholder="Find a simulation…"
+          aria-label="Find a simulation"
+        /><select id="topic" aria-label="Topic">
+          <option value="">All topics</option>
+        </select>
+      </div>
+      <div class="tiles" id="all"></div>
+      <p id="none" hidden>
+        No matching simulations. Try a different topic or name.
+      </p>
+    </dialog>
+    <dialog id="photo">
+      <div class="row">
+        <h2>Source diagram</h2>
+        <button
+          id="closePhoto"
+          class="icon"
+          data-icon="close"
+          aria-label="Close image"
+        ></button>
+      </div>
+      <img id="large" alt="Uploaded diagram" />
+    </dialog>
+    <div id="toast" role="status"></div>
+  </body>
 </html>
